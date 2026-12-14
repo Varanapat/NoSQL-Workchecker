@@ -1,0 +1,24 @@
+# ความลับ / ข้อมูลจริง -- ห้ามขึ้น GitHub
+.env
+.env.*
+!.env.example
+data/
+backups/
+*.db
+*.db-shm
+*.db-wal
+*.csv
+
+# ของที่สร้างใหม่ได้
+node_modules/
+dist/
+*.tsbuildinfo
+.tunnel-url
+.caffeinate.pid
+
+# ไฟล์ระบบ/ไฟล์ชั่วคราวของ Office
+.DS_Store
+~$*
+
+# เอกสารประกอบการสอน (ไม่ใช่โค้ดของเรา)
+*.docx
