@@ -30,7 +30,7 @@ async function runTest(q: PackQuestion, t: PackTest, setup: string, query: strin
     if (type === 'query') return { status: 'fail', feedback: 'The query could not be executed.', message, error: message, errorType: type };
     return { status: 'review', feedback: type === 'timeout' ? 'The query timed out. Try a simpler query, or ask a TA.' : 'The checker had a problem running this test. Ask a TA.', message, error: message, errorType: type };
   }
-  const cmp = await compareToExpect(t.expect, actual, { orderMatters: q.orderMatters, tolerance: TOLERANCE, ignoreColumnNames: q.ignoreColumnNames });
+  const cmp = await compareToExpect(t.expect, actual, { orderMatters: q.orderMatters, tolerance: TOLERANCE, ignoreColumnNames: q.ignoreColumnNames, orderKeys: q.orderKeys, unorderedLists: q.unorderedLists });
   if (!cmp.match) return { status: 'fail', feedback: `The result did not match the expected output. ${cmp.reasons.join('; ')}.`, message: `${cmp.reasons.join('; ')}.`, actual };
   return { status: 'pass', feedback: 'Query executed successfully. Expected result matched.', message: '', actual };
 }

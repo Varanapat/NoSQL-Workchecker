@@ -1,5 +1,5 @@
 {
- "generatedAt": "2026-12-21T12:29:08.084Z",
+ "generatedAt": "2026-12-21T14:10:09.464Z",
  "packs": [
   {
    "id": "HW-01",
@@ -18,6 +18,86 @@
    "deadline": "2026-12-22",
    "status": "Open",
    "file": "packs/HW-02.json"
+  },
+  {
+   "id": "EX-03",
+   "title": "Exercise 3: Filtering Queries using Relationships",
+   "description": "Week 3 · Match patterns that follow relationships between nodes.",
+   "questions": 12,
+   "deadline": "",
+   "status": "Open",
+   "file": "packs/EX-03.json",
+   "source": "labs"
+  },
+  {
+   "id": "EX-04",
+   "title": "Exercise 4: Filtering Queries with WHERE",
+   "description": "Week 3 · Put every condition in a WHERE clause.",
+   "questions": 16,
+   "deadline": "",
+   "status": "Open",
+   "file": "packs/EX-04.json",
+   "source": "labs"
+  },
+  {
+   "id": "EX-05",
+   "title": "Exercise 5: Sorting and Limiting Results",
+   "description": "Week 4 · ORDER BY, LIMIT and tie-breaking.",
+   "questions": 6,
+   "deadline": "",
+   "status": "Open",
+   "file": "packs/EX-05.json",
+   "source": "labs"
+  },
+  {
+   "id": "EX-06",
+   "title": "Exercise 6: Patterns in Queries",
+   "description": "Week 4 · Longer patterns that connect several people to a movie.",
+   "questions": 2,
+   "deadline": "",
+   "status": "Open",
+   "file": "packs/EX-06.json",
+   "source": "labs"
+  },
+  {
+   "id": "EX-07",
+   "title": "Exercise 7: Traversing Paths",
+   "description": "Week 4 · Variable-length relationships (hops).",
+   "questions": 5,
+   "deadline": "",
+   "status": "Open",
+   "file": "packs/EX-07.json",
+   "source": "labs"
+  },
+  {
+   "id": "EX-08",
+   "title": "Exercise 8: Working with Cypher Data",
+   "description": "Week 4 · Counting, collecting lists and maps.",
+   "questions": 6,
+   "deadline": "",
+   "status": "Open",
+   "file": "packs/EX-08.json",
+   "source": "labs"
+  },
+  {
+   "id": "EX-09",
+   "title": "Exercise 9: Controlling Results Returned",
+   "description": "Week 5 · DISTINCT, aggregation and ordering results.",
+   "questions": 11,
+   "deadline": "",
+   "status": "Open",
+   "file": "packs/EX-09.json",
+   "source": "labs"
+  },
+  {
+   "id": "EX-10",
+   "title": "Exercise 10: Using WITH",
+   "description": "Week 5 · Chaining query parts with WITH.",
+   "questions": 15,
+   "deadline": "",
+   "status": "Open",
+   "file": "packs/EX-10.json",
+   "source": "labs"
   }
  ]
 }

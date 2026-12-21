@@ -105,7 +105,7 @@ function AssignmentPage({ pack, store }: { pack: Pack; store: Store }) {
   const done = pack.questions.filter(q => store.result(key(pack, q))?.grade === 'Correct').length;
   return <>
     <button className="back-link" onClick={() => go('/')}>‹ <span>Assignments</span></button>
-    <PageTitle eyebrow={`${a.id} · ${a.status}`} title={a.title} description={a.description} action={<div className="deadline-pill"><Icon name="calendar" size={15} /> Due {dateLabel(a.deadline)}</div>} />
+    <PageTitle eyebrow={`${a.id} · ${a.status}`} title={a.title} description={a.description} action={a.deadline ? <div className="deadline-pill"><Icon name="calendar" size={15} /> Due {dateLabel(a.deadline)}</div> : undefined} />
     <div className="assignment-meta"><span><b>{pack.questions.length}</b> questions</span>{dataset && <span><Icon name="database" size={15} /> {dataset.name}</span>}</div>
     <section className="flat-section"><SectionHeading title="Questions" note={`${done} of ${pack.questions.length} correct`} />
       {pack.questions.map((q, i) => { const r = store.result(key(pack, q)); return <button className="question-list-row" key={q.id} onClick={() => go(`/a/${a.id}/${q.id}`)}>

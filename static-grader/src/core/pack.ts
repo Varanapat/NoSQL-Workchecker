@@ -7,6 +7,7 @@ export interface Expect {
   rowCount: number;
   hash: string;     // sha-256 ของ (ผลลัพธ์ที่ถูกต้อง) รูปแบบมาตรฐาน ดู fingerprint.ts
   rows?: Json[][];  // มีเฉพาะ test ที่ไม่ซ่อนของข้อที่เปิด showExpected
+  keyHash?: string; // (เฉพาะข้อที่มี orderKeys) hash ของลำดับค่าในคอลัมน์ที่ใช้เรียง
 }
 export interface PackTest { name: string; hidden: boolean; setup: string; params: Record<string, unknown>; expect: Expect }
 export interface PackQuestion {
@@ -14,6 +15,8 @@ export interface PackQuestion {
   operators: string;       // คำสั่งที่โจทย์บังคับใช้ (ไม่ใช้ = ผลตรงแต่ขอให้ TA ดู)
   forbidden: string;       // คำสั่งที่ห้ามใช้
   ignoreColumnNames: boolean; orderMatters: boolean; showExpected: boolean;
+  orderKeys?: number[];      // (ถ้า orderMatters) ลำดับต้องถูกเฉพาะตามคอลัมน์เหล่านี้ (เลข 0 เริ่มที่คอลัมน์แรก) แถวที่ค่าเท่ากันสลับที่กันได้
+  unorderedLists?: boolean;  // true = เทียบค่า list ในช่องโดยไม่สนลำดับสมาชิก (เช่น collect() ที่ลำดับขึ้นกับรูปแบบ pattern)
   tests: PackTest[];       // [0] = test หลัก ตามด้วย test เพิ่มเติม
 }
 export interface PackDataset { id: string; name: string; description: string; graphType: string; setup: string }
@@ -22,5 +25,5 @@ export interface Pack {
   assignment: { id: string; title: string; description: string; instructions: string; opens: string; deadline: string; status: string };
   datasets: PackDataset[]; questions: PackQuestion[];
 }
-export interface PackIndexItem { id: string; title: string; description: string; questions: number; deadline: string; status: string; file: string }
+export interface PackIndexItem { id: string; title: string; description: string; questions: number; deadline: string; status: string; file: string; source?: 'labs' }
 export interface PackIndex { generatedAt: string; packs: PackIndexItem[] }

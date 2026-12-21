@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "test": "tsx --test tests/*.test.ts",
-    "export-pack": "tsx scripts/export-pack.ts"
+    "export-pack": "tsx scripts/export-pack.ts",
+    "build-labs": "tsx scripts/build-labs.ts"
   },
   "dependencies": {
     "@relate/relate-wasm": "^1.7.0",

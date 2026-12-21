@@ -46,6 +46,8 @@ if (!assignments.length) { console.error('No matching assignments'); process.exi
 
 mkdirSync(outDir, { recursive: true });
 const index: PackIndex = { generatedAt: new Date().toISOString(), packs: [] };
+// งานที่สร้างจากไฟล์โจทย์ (npm run build-labs) ไม่ได้มาจากฐานข้อมูล: เก็บไว้ ไม่ลบทิ้งตอน export ใหม่
+const labPacks = (() => { try { return (JSON.parse(readFileSync(join(outDir, 'index.json'), 'utf8')) as PackIndex).packs.filter((p) => p.source === 'labs'); } catch { return []; } })();
 let problems = 0;
 
 for (const a of assignments) {
@@ -102,6 +104,7 @@ for (const a of assignments) {
   index.packs.push({ id: a.id, title: a.title, description: a.description, questions: questions.length, deadline: a.deadline, status: a.status, file: `packs/${file}` });
 }
 // ไฟล์ pack ที่เคยมีแต่ไม่ได้อยู่ในรอบนี้ ให้ลบออกเพื่อไม่ให้ค้าง (เฉพาะตอนใช้ --all-open)
+index.packs.push(...labPacks.filter((l) => !index.packs.some((p) => p.id === l.id)));
 if (allOpen && !wanted.length) for (const f of readdirSync(outDir)) if (f.endsWith('.json') && f !== 'index.json' && !index.packs.some((p) => p.file === `packs/${f}`)) rmSync(join(outDir, f));
 writeFileSync(join(outDir, 'index.json'), JSON.stringify(index, null, 1));
 console.log(`\nWrote ${index.packs.length} pack(s) to ${outDir}${problems ? `\n${problems} problem(s) above — fix them before publishing.` : ''}`);

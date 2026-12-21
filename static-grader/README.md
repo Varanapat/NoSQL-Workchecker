@@ -33,6 +33,22 @@ npm run export-pack -- --db ../neo4j-homework-grader-backend/data/app.db --all-o
 - ไฟล์ที่ได้ **ไม่มี reference query ไม่มีรหัส/ชื่อ/คำตอบของนักศึกษา** หลัง Check Answer นักศึกษาเห็นตาราง **YOUR RESULT** เทียบกับ **EXPECTED** (ผลที่ถูกต้อง) ของทุก test ที่ไม่ซ่อน แถวที่ต่างกันถูกไฮไลต์ ผลที่ถูกต้องจึงอยู่ในไฟล์ JSON เป็นแถวข้อมูล (test ที่ซ่อนและผลใหญ่เกิน 200 แถวเก็บเป็น hash)
 - ถ้าไม่อยากให้เห็น EXPECTED ให้ export ด้วย `--respect-setting` จะทำตามสวิตช์ "Show expected output to students" ของแต่ละข้อในระบบหลัก (ปิด = เก็บเป็น hash อย่างเดียว เห็นแค่ YOUR RESULT)
 
+## ใส่แบบฝึกหัด Lab (จากไฟล์เฉลย) โดยไม่ผ่านฐานข้อมูล
+
+แบบฝึกหัด Exercise 3–10 (Lab 2–4) สร้างจากไฟล์ `private/labs.json` ซึ่งเก็บโจทย์พร้อม reference query (โฟลเดอร์ `private/` ถูกกันไว้ใน `.gitignore` **ไม่ขึ้น GitHub** เพราะมีเฉลย)
+
+```bash
+npm run build-labs       # อ่าน private/labs.json แล้วสร้าง public/packs/EX-03.json … EX-10.json
+```
+
+สคริปต์ตรวจให้ทุกข้อ: reference ต้องผ่านตัวตรวจ, จำนวนแถวต้องตรงกับที่โจทย์บอก "(→ N rows)", คำตอบทางเลือกที่เขียนไว้ต้องผ่าน และคำตอบที่ผิดโดยตั้งใจต้องไม่ผ่าน
+ถ้าจะเพิ่มข้อหรือแก้โจทย์ ให้แก้ `private/labs.json` แล้วรันคำสั่งนี้ใหม่ (ฟิลด์: `title`, `question`, `ref`, `rows` จำนวนแถวที่ถูก, `cols` true = ชื่อคอลัมน์ต้องตรง, `keys` ข้อที่เรียงลำดับและมีค่าเท่ากันสลับที่ได้ ระบุเลขคอลัมน์, `ops` คำสั่งที่โจทย์บังคับใช้, `alt` คำตอบทางเลือกที่ต้องผ่าน, `wrong` คำตอบผิดที่ต้องไม่ผ่าน)
+การ export จากระบบหลัก (`export-pack`) ไม่ลบชุดโจทย์เหล่านี้
+
+- ข้อที่ผลลัพธ์มี list จาก `collect()` ตรวจโดยไม่สนลำดับสมาชิกใน list (ลำดับขึ้นกับรูปแบบ pattern ที่เขียน)
+- ข้อที่ต้อง ORDER BY และมีแถวที่ค่าเรียงเท่ากัน (เช่น Exercise 5 ข้อ 2) แถวที่เท่ากันสลับที่กันได้ แต่ลำดับโดยรวมต้องถูก
+- Exercise 8 ข้อ 10 ไม่ได้ใส่ เพราะใช้ `date().year` เฉลยจึงเปลี่ยนทุกเดือนมกราคม
+
 ## เผยแพร่บน GitHub Pages
 
 1. Export โจทย์ (ข้างบน) แล้ว `git add` / `commit` / `push` เข้า `main`
@@ -54,7 +70,7 @@ npm run export-pack -- --db ../neo4j-homework-grader-backend/data/app.db --all-o
 
 ```bash
 npm run dev        # http://localhost:5173
-npm test           # ทดสอบตัวตรวจกับ engine จริง (8 เคส) และตัวอ่าน CSV (7 เคส)
+npm test           # ทดสอบตัวตรวจกับ engine จริง, ตัวอ่าน CSV และตัวเทียบผล (21 เคส)
 npm run build      # ไฟล์พร้อมเผยแพร่อยู่ใน dist/
 ```
 

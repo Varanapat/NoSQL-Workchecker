@@ -12,3 +12,6 @@
 a.nav-item{box-sizing:border-box}
 .nav-ext{margin-left:auto;font-size:10px;color:#a1a8b2}
 .sel-row{display:flex;gap:10px;align-items:center;margin:0 0 12px;flex-wrap:wrap}
+/* โจทย์ในรายการข้อมีคำอธิบายยาว: ให้ขึ้นบรรทัดใหม่แทนการตัดด้วย … หรือดันหน้าให้ล้น */
+.question-list-row{min-width:0;overflow:hidden}
+.question-list-row .question-copy small{white-space:normal;max-width:none;overflow:visible;text-overflow:clip;line-height:1.5}
