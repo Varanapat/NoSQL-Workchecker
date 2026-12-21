@@ -1,0 +1,14 @@
+/* เพิ่มเฉพาะหน้าตัวตรวจบนเว็บ (นอกเหนือจาก styles.css ที่คัดลอกมาจากระบบหลัก) */
+.engine-note{display:flex;align-items:center;gap:10px;border-top:1px solid var(--line);border-bottom:1px solid var(--line);margin:0 0 18px;padding:11px 13px;background:#fff;color:#6f7d8b;font-size:10px}
+.engine-note strong{color:#4f5a66;font-weight:600}
+.engine-note .spinner{width:12px;height:12px;border-radius:50%;border:2px solid #dfe4ee;border-top-color:#315fe8;animation:spin .8s linear infinite;flex:none}
+@keyframes spin{to{transform:rotate(360deg)}}
+.run-panel{margin:0 0 18px}
+.run-panel .eyebrow{margin-bottom:6px}
+.run-error{white-space:pre-wrap;font:10px/1.6 var(--mono);color:#a94444;background:#fdf4f4;border:1px solid #f3d6d6;border-radius:4px;padding:10px 12px;margin:0}
+.run-meta{font-size:9px;color:#959da7;margin-top:6px}
+.side-note{font-size:9px;color:var(--muted);line-height:1.5;padding:2px 2px 10px}
+.nav-item.external{text-decoration:none}
+a.nav-item{box-sizing:border-box}
+.nav-ext{margin-left:auto;font-size:10px;color:#a1a8b2}
+.sel-row{display:flex;gap:10px;align-items:center;margin:0 0 12px;flex-wrap:wrap}

@@ -5,9 +5,12 @@ import { requireTa } from '../auth.js';
 import { all, audit, get, run, tx } from '../db.js';
 import { assignmentDto, datasetDto, questionDto, submissionDetailDto, submissionDto, SUBMISSION_SELECT } from '../dto.js';
 import { enqueue } from '../grader/queue.js';
-import { resultToObjects } from '../grader/compare.js';
-import { runReadQuery, runSetupScript } from '../neo4j.js';
+import { compareResults, resultFromObjects, resultToObjects } from '../grader/compare.js';
+import { hasOrderBy } from '../grader/logic.js';
+import { runReadQuery, runSetupScript } from '../engine.js';
 import { csvCell, nowIso, parseJson } from '../util.js';
+import { applyImport, ImportBody, planImport } from '../importQuestions.js';
+import { joinSetup, ParamsSchema, stringifyParams, stringifyTests, TestsSchema } from '../grader/tests.js';
 
 export const taRouter = Router();
 taRouter.use(requireTa);
@@ -44,15 +47,15 @@ taRouter.put('/datasets/:id', (req, res) => {
   audit(who(res), 'update', 'dataset', req.params.id);
   res.json(datasetDto(get('select * from datasets where id = ?', req.params.id)!, true));
 });
-// โหลด setupCypher เข้า Neo4j (reset=true จะลบข้อมูลทั้งหมดใน database นั้นก่อน -- ใช้กับ DB ที่เตรียมไว้ตรวจเท่านั้น)
+// ลองโหลด setupCypher ในกราฟใหม่ (ไม่มีข้อมูลค้างในระบบ: ทุกการตรวจสร้างกราฟสดจาก setupCypher) แล้วอัปเดตจำนวน node/relationship; (reset=true จะลบข้อมูลทั้งหมดใน database นั้นก่อน -- ใช้กับ DB ที่เตรียมไว้ตรวจเท่านั้น)
 taRouter.post('/datasets/:id/load', async (req, res) => {
-  const { reset } = z.object({ reset: z.boolean().default(false) }).parse(req.body ?? {});
+  const { reset } = z.object({ reset: z.boolean().default(false) }).parse(req.body ?? {}); // reset ไม่มีผลแล้ว (รับไว้เพื่อให้ front-end เดิมใช้ได้)
   const ds = get('select * from datasets where id = ?', req.params.id);
   if (!ds) return notFound(res, 'Dataset');
   if (!ds.setup_cypher.trim()) return res.status(400).json({ error: 'Dataset has no setup Cypher' });
   let r;
-  try { r = await runSetupScript(ds.setup_cypher, ds.neo4j_database, reset); }
-  catch (e: any) { return res.status(502).json({ error: `Neo4j: ${String(e?.message ?? e).slice(0, 300)}` }); }
+  try { r = await runSetupScript(ds.setup_cypher); }
+  catch (e: any) { return res.status(422).json({ error: String(e?.message ?? e).replace(/^(?!Setup Cypher failed)/, 'Setup Cypher failed: ').slice(0, 300) }); }
   run('update datasets set nodes=?, relationships=?, updated_at=? where id=?', r.nodes, r.relationships, nowIso(), ds.id);
   audit(who(res), reset ? 'load-reset' : 'load', 'dataset', ds.id, r);
   res.json(r);
@@ -102,6 +105,9 @@ const questionBody = z.object({
   id: idSchema.optional(), title: z.string().min(1).max(200), description: z.string().default(''), points: z.number().min(0).default(1),
   datasetId: z.string().default(''), query: z.string().default(''), operators: z.string().default(''), hidden: z.string().default(''), criteria: z.string().default(''),
   forbidden: z.string().optional(), // คำสั่งที่ห้ามใช้ คั่นด้วย comma (ไม่ส่งมาตอนแก้ = คงค่าเดิม)
+  showExpected: z.boolean().optional(), // true = นักศึกษาเห็นผลที่คาดหวังของ test ที่ไม่ซ่อน (ไม่ส่งมาตอนแก้ = คงค่าเดิม)
+  params: ParamsSchema.optional(), // พารามิเตอร์ $name ของ test หลัก
+  tests: TestsSchema.optional(), // test เพิ่มเติม (หลายชุด/hidden/พารามิเตอร์) ไม่ส่งมาตอนแก้ = คงค่าเดิม
   ignoreColumnNames: z.boolean().optional(), // true = เทียบ column ตามตำแหน่ง ไม่ตรวจชื่อ (ไม่ส่งมาตอนแก้ = คงค่าเดิม)
   expected: z.string().default('').refine((s) => !s.trim() || Array.isArray(parseJson(s, null)), 'expected must be a JSON array of row objects'),
 });
@@ -117,9 +123,25 @@ taRouter.post('/assignments/:aid/questions', (req, res) => {
   run(`insert into questions (assignment_id, id, position, title, description, points, dataset_id, reference_query, expected, operators, hidden, criteria)
        values (?,?,?,?,?,?,?,?,?,?,?,?)`, aid, id, count.p + 1, ...questionCols(b));
   if (b.ignoreColumnNames) run('update questions set ignore_column_names = 1 where assignment_id = ? and id = ?', aid, id);
+  if (b.showExpected) run('update questions set show_expected = 1 where assignment_id = ? and id = ?', aid, id);
   if (b.forbidden) run('update questions set forbidden = ? where assignment_id = ? and id = ?', b.forbidden, aid, id);
+  if (b.tests?.length) run('update questions set tests = ? where assignment_id = ? and id = ?', stringifyTests(b.tests), aid, id);
+  if (b.params && Object.keys(b.params).length) run('update questions set params = ? where assignment_id = ? and id = ?', stringifyParams(b.params), aid, id);
   audit(who(res), 'create', 'question', `${aid}/${id}`);
   res.status(201).json(questionDto(get('select * from questions where assignment_id = ? and id = ?', aid, id)!));
+});
+// นำเข้าโจทย์หลายข้อจากแถวที่ front-end อ่านจาก CSV/Excel/PDF: dryRun=true ตรวจและบอกผลรายแถวโดยไม่บันทึก
+taRouter.post('/assignments/:aid/questions/import', async (req, res) => {
+  const aid = req.params.aid, b = ImportBody.parse(req.body);
+  if (!get('select 1 from assignments where id = ?', aid)) return notFound(res, 'Assignment');
+  const plans = await planImport(aid, b.rows, { replace: b.replace });
+  const done = b.dryRun ? { created: 0, updated: 0 } : applyImport(aid, plans);
+  if (!b.dryRun) audit(who(res), 'import', 'question', aid, { ...done, skipped: plans.filter((p) => p.action === 'skip').length, errors: plans.filter((p) => p.action === 'error').length });
+  res.json({
+    dryRun: b.dryRun, ...done,
+    counts: { create: plans.filter((p) => p.action === 'create').length, update: plans.filter((p) => p.action === 'update').length, skip: plans.filter((p) => p.action === 'skip').length, error: plans.filter((p) => p.action === 'error').length },
+    results: plans.map((p) => ({ index: p.index, id: p.id, action: p.action, datasetId: p.datasetId, messages: p.messages, warnings: p.warnings })),
+  });
 });
 taRouter.put('/assignments/:aid/questions/:qid', (req, res) => {
   const { aid, qid } = req.params, b = questionBody.parse(req.body);
@@ -128,6 +150,9 @@ taRouter.put('/assignments/:aid/questions/:qid', (req, res) => {
        where assignment_id=? and id=?`, ...questionCols(b), aid, qid);
   if (b.ignoreColumnNames !== undefined) run('update questions set ignore_column_names = ? where assignment_id = ? and id = ?', b.ignoreColumnNames ? 1 : 0, aid, qid);
   if (b.forbidden !== undefined) run('update questions set forbidden = ? where assignment_id = ? and id = ?', b.forbidden, aid, qid);
+  if (b.showExpected !== undefined) run('update questions set show_expected = ? where assignment_id = ? and id = ?', b.showExpected ? 1 : 0, aid, qid);
+  if (b.tests !== undefined) run('update questions set tests = ? where assignment_id = ? and id = ?', stringifyTests(b.tests), aid, qid);
+  if (b.params !== undefined) run('update questions set params = ? where assignment_id = ? and id = ?', stringifyParams(b.params), aid, qid);
   audit(who(res), 'update', 'question', `${aid}/${qid}`);
   res.json(questionDto(get('select * from questions where assignment_id = ? and id = ?', aid, qid)!));
 });
@@ -161,11 +186,33 @@ taRouter.post('/test-query', async (req, res) => {
   const b = z.object({ query: z.string().min(1), datasetId: z.string().default('') }).parse(req.body);
   const ds = b.datasetId ? get('select * from datasets where id = ?', b.datasetId) : undefined;
   try {
-    const r = await runReadQuery(b.query, ds?.neo4j_database);
+    const r = await runReadQuery(b.query, ds?.setup_cypher ?? '');
     res.json({ columns: r.columns, rows: r.rows, expected: JSON.stringify(resultToObjects(r)), truncated: r.truncated, durationMs: r.durationMs });
   } catch (e: any) {
     res.status(422).json({ error: String(e?.message ?? e).slice(0, 500) });
   }
+});
+
+// รันทุก test ของข้อ (ที่ยังไม่ได้บันทึกก็ได้) ด้วยเฉลย: บอกผลของแต่ละ test + ว่าตรงกับ expected ที่กรอกไว้หรือไม่ -- ให้ TA เช็กก่อนเปิดใช้
+taRouter.post('/test-tests', async (req, res) => {
+  const b = z.object({ query: z.string().min(1), datasetId: z.string().default(''), expected: z.string().default(''), params: ParamsSchema.default({}), tests: TestsSchema.default([]) }).parse(req.body);
+  const ds = b.datasetId ? get('select * from datasets where id = ?', b.datasetId) : undefined;
+  const base = ds?.setup_cypher ?? '';
+  const all = [{ name: 'Main test', hidden: false, setup: '', params: b.params as Record<string, unknown>, expected: b.expected }, ...b.tests.map((t, i) => ({ ...t, name: t.name || (t.hidden ? `Hidden test ${i + 1}` : `Test ${i + 2}`) }))];
+  const results = [];
+  for (const t of all) {
+    try {
+      const r = await runReadQuery(b.query, joinSetup(base, t.setup), t.params);
+      const rows = resultToObjects(r);
+      let match: boolean | null = null, reasons: string[] = [];
+      const exp = t.expected.trim() ? parseJson<Record<string, any>[] | null>(t.expected, null) : null;
+      if (Array.isArray(exp)) { const c = compareResults(resultFromObjects(exp, exp[0] ? undefined : r.columns), r, { orderMatters: hasOrderBy(b.query), columnOrderMatters: true, tolerance: 1e-6 }); match = c.match; reasons = c.reasons; }
+      results.push({ name: t.name, hidden: t.hidden, ok: true, columns: r.columns, rows: r.rows.slice(0, 20), rowCount: r.rows.length, expected: JSON.stringify(rows), match, reasons });
+    } catch (e: any) {
+      results.push({ name: t.name, hidden: t.hidden, ok: false, error: String(e?.message ?? e).slice(0, 300) });
+    }
+  }
+  res.json({ results });
 });
 
 // ======================= Submissions =======================

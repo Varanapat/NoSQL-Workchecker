@@ -1,0 +1,23 @@
+// ผังห้อง + คำอธิบายสีที่นั่ง (คัดลอกจาก front-end ของระบบหลัก เพื่อให้หน้าตาเหมือนกัน)
+export type SeatStatus = 'free' | 'waiting' | 'checking';
+export type RoomId = 'A' | 'B' | 'C';
+export interface Layout { room: RoomId; kind: 'blocks' | 'pairs'; groups: number; perGroup: number; rows: number; seatCount: number }
+export function Legend() {
+  return <div className="queue-legend"><span><i className="free" />Free</span><span><i className="waiting" />Waiting</span><span><i className="checking" />Being checked</span></div>;
+}
+
+/** ผังห้อง: บล็อกละ perGroup ที่นั่ง เรียงเลขทีละแถวจากซ้ายไปขวา (ห้อง C ล้อมกรอบเป็นโต๊ะคู่) */
+export function Room({ layout, seats, mine, onPick }: {
+  layout: Layout;
+  seats: { seat: number; type: 'pc' | 'desk'; status: SeatStatus; title?: string }[];
+  mine?: number | null; onPick: (seat: number) => void;
+}) {
+  const perRow = layout.groups * layout.perGroup;
+  const groups = Array.from({ length: layout.groups }, (_, g) =>
+    seats.filter(s => ((s.seat - 1) % perRow) >= g * layout.perGroup && ((s.seat - 1) % perRow) < (g + 1) * layout.perGroup));
+  return <div className={`queue-room ${layout.kind}`} style={{ gridTemplateColumns: `repeat(${layout.groups}, minmax(0, 1fr))` }}>{groups.map((list, g) =>
+    <div className="queue-group" key={g} style={{ gridTemplateColumns: `repeat(${layout.perGroup}, minmax(0, 1fr))` }}>
+      {list.map(s => <button key={s.seat} type="button" title={s.title} aria-label={`Seat ${s.seat}, ${s.status}`}
+        className={`queue-seat ${s.type} ${s.status}${mine === s.seat ? ' mine' : ''}`} onClick={() => onPick(s.seat)}>{s.seat}</button>)}
+    </div>)}</div>;
+}

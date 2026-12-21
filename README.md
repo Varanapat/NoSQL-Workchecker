@@ -1,20 +1,24 @@
 # NoSQL Workchecker
 
-ระบบตรวจการบ้าน Cypher/Neo4j อัตโนมัติ สำหรับรายวิชา NoSQL Database Systems พร้อมระบบให้ TA ตรวจยืนยัน เช็กชื่อ และคิวเรียก TA ตรวจงานที่โต๊ะ
+ระบบตรวจการบ้าน Cypher อัตโนมัติ สำหรับรายวิชา NoSQL Database Systems พร้อมระบบให้ TA ตรวจยืนยัน เช็กชื่อ และคิวเรียก TA ตรวจงานที่โต๊ะ
 
-นักศึกษาเขียน query แล้วส่ง ระบบรันบน Neo4j เทียบผลกับเฉลย และแจ้งผลทันที ข้อที่ระบบตัดสินไม่ได้จะส่งให้ TA ตรวจ
+นักศึกษาเขียน query แล้วส่ง ระบบรัน query ด้วย engine กราฟ [relate](https://relatedb.ai) (ฝังในแอป ไม่ต้องมี Neo4j) เทียบผลกับเฉลย และแจ้งผลทันที ข้อที่ระบบตัดสินไม่ได้จะส่งให้ TA ตรวจ
 
 ## ความสามารถ
 
 **ฝั่งนักศึกษา** (เข้าด้วยรหัสนักศึกษา ไม่มีรหัสผ่าน)
 - เลือกการบ้านและข้อ เขียน Cypher แล้วส่ง ได้ผล `Correct` / `Incorrect` / `Needs Review` พร้อมคำอธิบายและผลที่ระบบรันได้
+- **ส่งทั้งการบ้านด้วยไฟล์ CSV** (หน้าการบ้าน → Submit by CSV file): ดาวน์โหลด template (`question_id,cypher`) เขียนคำตอบใน AuraDB/Neo4j Desktop แล้วลากไฟล์มาวางครั้งเดียว หรือใช้ไฟล์ Saved Cypher ที่ export จาก Neo4j Desktop/Browser ได้เลย (อ่านชื่อสคริปต์ เช่น `Ex2-3` เป็นข้อ 3 และเลือกข้อเองได้ในตารางก่อนส่ง) ระบบแสดงตัวอย่างก่อนส่ง แล้วตรวจทุกข้อด้วยตัวตรวจเดิม (ส่งซ้ำได้ นับเป็น attempt ใหม่) หลังส่งจะมีรายการสรุปใต้กล่องอัปโหลด ข้อละบรรทัดพร้อมป้าย Correct/Incorrect ที่อัปเดตเองเมื่อตรวจเสร็จ กดแต่ละข้อเพื่อดู feedback และตารางผลลัพธ์ได้ทันที
 - ประวัติการส่งและร่างคำตอบเก็บในเบราว์เซอร์ของนักศึกษาเอง
 - **คิวเรียก TA:** กดเลือกที่นั่งของตัวเอง ผังโต๊ะแยกตามห้อง (A/B: 3 บล็อก × 3 ที่นั่ง 10 แถว, C: โต๊ะคู่ 4 คู่ 10 แถว)
 - เลือกรหัสจากรายการที่ดึงจากชีทรายชื่อ (แสดงเฉพาะรหัส ไม่แสดงชื่อ)
 
 **ฝั่ง TA** (หน้า `/ta/login` แยกต่างหาก บัญชีกำหนดใน `.env`)
-- จัดการการบ้าน โจทย์ เฉลย กติกาคำสั่งที่ต้องใช้/ห้ามใช้ ชุดข้อมูล (โหลดเข้า Neo4j จาก Setup Cypher)
+- จัดการการบ้าน โจทย์ เฉลย กติกาคำสั่งที่ต้องใช้/ห้ามใช้ ชุดข้อมูล (Setup Cypher ที่ระบบสร้างกราฟสดให้ทุกครั้งที่ตรวจ)
 - ดูผลที่นักศึกษาส่ง ปรับคะแนน ตรวจยืนยัน (TA Verification)
+- **นำเข้าโจทย์หลายข้อจากไฟล์** (หน้า Questions → ปุ่ม Import): รองรับ CSV, Excel (.xlsx) และ PDF อ่านในเบราว์เซอร์ ไม่ส่งไฟล์ออกนอกเครื่อง มีไฟล์ตัวอย่างให้ดาวน์โหลด และหน้าตรวจก่อนนำเข้าที่รันเฉลยจริงเพื่อจับ query ผิด/dataset ไม่มี/ID ซ้ำ (ข้อที่ผิดจะไม่ถูกนำเข้า) PDF ได้เฉพาะข้อความโจทย์และคะแนน (แยกข้อจากเลข "1.", "Q2", "ข้อ 3") ต้องเติมเฉลยเอง
+  - คอลัมน์ CSV/Excel: `id, title, description, points, dataset, reference_query, expected_output, required_operators, forbidden_operators, ignore_column_names, params, tests` (ใช้แค่ `title` + `description` ก็ได้ ชื่อคอลัมน์ไทย/อังกฤษที่ใกล้เคียงอ่านได้)
+- **หลาย test ต่อข้อ / hidden tests / พารามิเตอร์ `$name`** (หน้า Questions → Grading → ส่วน Tests): เฉลยของข้อคือ "test หลัก" แล้วเพิ่ม test ได้อีกสูงสุด 10 ชุด แต่ละชุดมี Setup Cypher เพิ่มเติม (เพิ่ม/แก้ข้อมูลต่อจาก dataset), พารามิเตอร์ JSON เช่น `{"name":"Ann"}` และ expected เฉพาะชุด (เว้นว่าง = ใช้ผลจากเฉลยบนข้อมูลชุดนั้น) ติ๊ก Hidden เพื่อให้นักศึกษาเห็นแค่ผ่าน/ไม่ผ่าน ข้อต้องผ่านครบทุก test ถึงเป็น Correct (กันการเขียนคำตอบฝังค่า) ปุ่ม "Run reference on all tests" ใช้เช็กเฉลยก่อนเปิดใช้ นักศึกษาเห็นตารางผลลัพธ์ของตัวเองเสมอ (แถวที่เกินจากเฉลยถูกไฮไลต์) ส่วนตารางผลที่คาดหวังจะโชว์เฉพาะเมื่อ TA ติ๊ก "Show the expected output to students" ในหน้า Grading ของข้อนั้น (ปิดเป็นค่าเริ่มต้น) และ test ที่ซ่อนไม่โชว์ตารางเลย ข้อเก่าที่ไม่มี test เพิ่มตรวจเหมือนเดิม คอลัมน์ `params` และ `tests` (JSON) ใน CSV/Excel ใช้ตั้งค่าเหล่านี้ตอนนำเข้า
 - เช็กชื่อ รายงาน รายชื่อนักศึกษา
 - หน้าคิวตรวจงานแยกตามห้อง/คาบ (เปิดแท็บของคาบที่กำลังสอนให้เอง)
 - ทุกหน้ามี URL ของตัวเอง ตัวกรองอยู่ใน query string แชร์ลิงก์ได้
@@ -24,39 +28,38 @@
 
 | โฟลเดอร์ | เนื้อหา |
 |---|---|
-| [`neo4j-homework-grader-backend/`](neo4j-homework-grader-backend/) | API (Node + TypeScript, Express), ฐานข้อมูลแอป SQLite (`node:sqlite`), ตัวตรวจ Cypher บน Neo4j |
+| [`neo4j-homework-grader-backend/`](neo4j-homework-grader-backend/) | API (Node + TypeScript, Express), ฐานข้อมูลแอป SQLite (`node:sqlite`), ตัวรัน Cypher ด้วย relate |
 | [`neo4j-homework-grader-frontend/`](neo4j-homework-grader-frontend/) | หน้าเว็บ (React 19 + Vite + React Router) |
+| [`static-grader/`](static-grader/) | **ตัวตรวจบนเว็บล้วน** ขึ้น GitHub Pages ได้ รัน relate (WebAssembly) ในเบราว์เซอร์นักศึกษา ไม่มีเซิร์ฟเวอร์/ไม่เก็บ log |
+| [`queue-app/`](queue-app/) | **แอปคิวเรียก TA** ขึ้น Vercel ได้ นักศึกษาเลือกที่นั่งแล้วค้นชื่อตัวเองเพื่อเรียก (ไม่ต้อง login) |
 | [`deploy/`](deploy/) | Docker Compose + สคริปต์เปิด/ปิดระบบในคาบ (ลิงก์ HTTPS ชั่วคราวผ่าน Cloudflare, สำรองข้อมูล) |
 | `System.md`, `Neo4j_Homework_Grading_System_Plan.md` | เอกสารออกแบบและแผนงาน |
 
 ```
 นักศึกษา/TA ──HTTPS──> (Cloudflare tunnel) ──> app (Express: /api + หน้าเว็บ)
                                                   ├── SQLite  : การบ้าน โจทย์ ผลที่ส่ง คิว บัญชี TA
-                                                  └── Neo4j   : กราฟที่ใช้รัน query ตรวจ (READ-only)
+                                                  └── relate  : ตัวรัน Cypher ฝังในแอป กราฟใหม่ในหน่วยความจำทุกครั้ง (อ่านอย่างเดียว)
 ```
 
 ## ลองรันในเครื่อง (พัฒนา)
 
-ต้องมี Node.js 22.13 ขึ้นไป และ Neo4j (ใช้ Docker หรือ Neo4j Desktop ก็ได้)
+ต้องมี Node.js 22.13 ขึ้นไป (ไม่ต้องติดตั้ง Neo4j หรือฐานข้อมูลอื่น)
 
 ```bash
-# 1) Neo4j สำหรับตรวจ (แยกจาก Neo4j Desktop ของนักศึกษา)
+# 1) Backend  -> http://localhost:4000
 cd neo4j-homework-grader-backend
-docker compose up -d
-
-# 2) Backend  -> http://localhost:4000
-cp .env.example .env          # แก้ AUTH_SECRET, TA_USERS, รหัส Neo4j
+cp .env.example .env          # แก้ AUTH_SECRET, TA_USERS
 npm install
 npm run dev
 npm run seed                  # (ทางเลือก) ข้อมูลตัวอย่าง
 
-# 3) Frontend -> http://localhost:5173 (proxy /api ไป backend)
+# 2) Frontend -> http://localhost:5173 (proxy /api ไป backend)
 cd ../neo4j-homework-grader-frontend
 npm install
 npm run dev
 ```
 
-TA เข้าที่ `http://localhost:5173/ta/login` ด้วยบัญชีที่ตั้งใน `TA_USERS` (รูปแบบ `username:password:ชื่อที่แสดง` คั่นหลายคนด้วย comma) แล้วเข้าหน้า Datasets เพื่อโหลดข้อมูลกราฟเข้า Neo4j
+TA เข้าที่ `http://localhost:5173/ta/login` ด้วยบัญชีที่ตั้งใน `TA_USERS` (รูปแบบ `username:password:ชื่อที่แสดง` คั่นหลายคนด้วย comma) แล้วเข้าหน้า Datasets เพื่อเพิ่ม/ตรวจ Setup Cypher ของชุดข้อมูล
 
 ทดสอบ: `cd neo4j-homework-grader-backend && npm test`
 
@@ -83,10 +86,11 @@ cd deploy
 ## ความปลอดภัยและข้อจำกัด
 
 - **นักศึกษาไม่มีรหัสผ่าน** ระบุตัวตนด้วยรหัสนักศึกษาที่อยู่ในชีทเท่านั้น ถ้ารู้รหัสเพื่อนก็ส่งงานหรือเรียกคิวแทนได้ แต่ดูประวัติหรือชื่อของเพื่อนไม่ได้ จึงแนะนำให้เปิดระบบเฉพาะในคาบ
-- query ของนักศึกษารันแบบ **อ่านอย่างเดียว** มี timeout (ค่าเริ่มต้น 10 วินาที) และจำกัดจำนวนแถว
+- query ของนักศึกษารันแบบ **อ่านอย่างเดียว** บนกราฟที่สร้างใหม่ทุกครั้ง ในโปรเซสแยกที่มี timeout (ค่าเริ่มต้น 10 วินาที) เพดานหน่วยความจำ และจำกัดจำนวนแถว
+- **ตัวตรวจคือ relate ไม่ใช่ Neo4j** ทดสอบแล้วว่าโจทย์ปัจจุบันให้ผลตรงกับ Neo4j แต่ควรลองเทียบกับ Neo4j Desktop เมื่อเพิ่มโจทย์ที่ใช้ฟังก์ชันพิเศษ
 - ข้อมูลที่ไม่ควรขึ้น Git (`.env`, `data/`, `backups/`, `*.db`, `*.csv`) ถูกกันไว้ใน `.gitignore` แล้ว ก่อน push ให้ตรวจ `git status` ทุกครั้ง
 - การตรวจอัตโนมัติเทียบผลลัพธ์กับเฉลย ข้อที่ผลตรงแต่ไม่ใช้คำสั่งที่โจทย์กำหนดจะส่งให้ TA ตรวจ ไม่ตัดสินเอง
 
 ## เทคโนโลยี
 
-Node.js · TypeScript · Express 5 · zod · neo4j-driver · SQLite · React 19 · Vite · React Router 7 · Docker Compose · Cloudflare Tunnel
+Node.js · TypeScript · Express 5 · zod · relate (embedded Cypher engine) · SQLite · React 19 · Vite · React Router 7 · Docker Compose · Cloudflare Tunnel

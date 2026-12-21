@@ -15,9 +15,9 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@relate/relate": "^1.6.0",
     "cors": "^2.8.6",
     "express": "^5.3.0",
-    "neo4j-driver": "^6.3.2",
     "zod": "^4.6.7"
   },
   "devDependencies": {

@@ -55,6 +55,7 @@ test('neo4j errors: query mistakes vs system problems', () => {
   assert.equal(classifyError({ code: 'Neo.ClientError.Statement.SyntaxError', message: 'x' }).type, 'query');
   assert.equal(classifyError({ code: 'Neo.ClientError.Transaction.TransactionTimedOut', message: 'x' }).type, 'timeout');
   assert.equal(classifyError({ code: 'ServiceUnavailable', message: 'down' }).type, 'system');
+  assert.equal(classifyError({ code: '', message: 'Query used too much memory.' }).type, 'timeout');
 });
 test('csv escapes quotes and formula injection', () => {
   assert.equal(csvCell('a,"b"'), '"a,""b"""');

@@ -15,14 +15,6 @@ export const config = {
   authSecret: env.AUTH_SECRET ?? 'dev-secret-change-me',
   tokenTtlSec: 8 * 60 * 60,
   taUsers: env.TA_USERS ?? 'mina:mina1234:Mina K.,arun:arun1234:Arun P.',
-  neo4j: {
-    uri: env.NEO4J_URI ?? 'bolt://localhost:7687',
-    user: env.NEO4J_USER ?? 'neo4j',
-    password: env.NEO4J_PASSWORD ?? 'grader-password',
-    database: env.NEO4J_DATABASE ?? 'neo4j',
-    adminUser: env.NEO4J_ADMIN_USER || env.NEO4J_USER || 'neo4j',
-    adminPassword: env.NEO4J_ADMIN_PASSWORD || env.NEO4J_PASSWORD || 'grader-password',
-  },
   queue: {
     // ลิงก์ Google Sheet (published CSV หรือ "ทุกคนที่มีลิงก์ดูได้") หรือ path ไฟล์ CSV ในเครื่อง
     sheetUrl: env.QUEUE_SHEET_URL ?? '',
@@ -33,6 +25,7 @@ export const config = {
     timeoutMs: num(env.GRADE_TIMEOUT_MS, 10_000),
     maxRows: num(env.GRADE_MAX_ROWS, 1000),
     concurrency: num(env.GRADE_CONCURRENCY, 2),
+    memoryLimitMb: num(env.GRADE_MEMORY_MB, 1024), // เพดานหน่วยความจำต่อการรัน 1 query
     numericTolerance: 1e-6,
     maxQueryLength: 10_000,
   },

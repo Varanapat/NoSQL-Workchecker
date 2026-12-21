@@ -58,7 +58,7 @@ export function fmtTime(iso: string): string {
   return Number.isNaN(+d) ? iso : `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}`;
 }
 export const toSubmission = (r: Submission): Submission => ({ ...r, submittedAt: fmtTime(r.submittedAt) });
-export const toQuestion = (q: Partial<Question>): Question => ({ id: '', title: '', description: '', points: 0, datasetId: '', query: '', expected: '', operators: '', hidden: '', criteria: '', ignoreColumnNames: false, forbidden: '', ...q });
+export const toQuestion = (q: Partial<Question>): Question => ({ id: '', title: '', description: '', points: 0, datasetId: '', query: '', expected: '', operators: '', hidden: '', criteria: '', ignoreColumnNames: false, forbidden: '', params: {}, tests: [], showExpected: false, ...q });
 export const toAssignment = (a: Assignment): Assignment => ({ ...a, questions: (a.questions ?? []).map(toQuestion) });
 export const toDataset = (d: Partial<Dataset>): Dataset => ({ id: '', name: '', description: '', graphType: '', nodes: 0, relationships: 0, ...d, updated: d.updated ? new Date(d.updated).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '' });
 export const toStudent = (s: Student & { checkedAt?: string }): Student => ({ ...s, name: s.name || s.id, email: s.email || '', checkedAt: s.checkedAt ? fmtTime(s.checkedAt) : undefined });

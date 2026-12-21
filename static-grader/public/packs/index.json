@@ -1,0 +1,23 @@
+{
+ "generatedAt": "2026-12-21T12:29:08.084Z",
+ "packs": [
+  {
+   "id": "HW-01",
+   "title": "Exercise 0: Look Around our Data",
+   "description": "Practice matching patterns, filtering, and returning graph data.",
+   "questions": 3,
+   "deadline": "2026-12-18",
+   "status": "Open",
+   "file": "packs/HW-01.json"
+  },
+  {
+   "id": "HW-02",
+   "title": "Week 2: Movies DB — Retrieving & Filtering Nodes",
+   "description": "Retrieve nodes and filter them by property values in the Movies graph.",
+   "questions": 9,
+   "deadline": "2026-12-22",
+   "status": "Open",
+   "file": "packs/HW-02.json"
+  }
+ ]
+}

@@ -20,7 +20,7 @@ export function resultToObjects(r: ResultSet): Record<string, Json>[] {
   return r.rows.map((row) => Object.fromEntries(r.columns.map((c, i) => [c, row[i]])));
 }
 
-function canon(v: Json): string {
+export function canon(v: Json): string {
   if (typeof v === 'number') return Number.isInteger(v) ? String(v) : v.toFixed(6);
   if (Array.isArray(v)) return `[${v.map(canon).join(',')}]`;
   if (v && typeof v === 'object') {

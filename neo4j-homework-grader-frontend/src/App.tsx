@@ -3,6 +3,10 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { Navigate, useLocation, useNavigate } from 'react-router';
 import type { Assignment, Dataset, Question, Student, Submission, SubmissionDetail } from './types';
 import { api, ApiError, errorMessage, fmtTime, getToken, savedUser, setSession, setUnauthorizedHandler, toAssignment, toDataset, toQuestion, toStudent, toSubmission } from './api';
+import type { ImportRow } from './importer';
+import type { BatchResult } from './UploadAnswers';
+import type { TestAllRunner } from './Tests';
+import type { ImportResult } from './ImportQuestions';
 import { StudentGate, TaLogin } from './Gates';
 import StudentViews from './StudentViews';
 // โค้ดฝั่ง TA โหลดเมื่อเปิด /loginTA เท่านั้น (หน้านักศึกษาไม่โหลดโค้ดส่วนนี้)
@@ -129,7 +133,7 @@ export default function App(){
      const targets=subsRef.current.filter(s=>s.studentId===studentId&&(pendingCount>0?s.grade==='Pending':true));
      if(!targets.length)return;
      const res=await Promise.all(targets.map(t=>api.get<Submission>(`/submissions/${t.id}`).catch(()=>null)));
-     setStudentSubs(prev=>prev.map(s=>{ const u=res.find(x=>x&&x.id===s.id); return u?{...s,grade:u.grade,score:u.score,feedback:u.feedback,error:u.error,attempt:u.attempt}:s; }));
+     setStudentSubs(prev=>prev.map(s=>{ const u=res.find(x=>x&&x.id===s.id); return u?{...s,grade:u.grade,score:u.score,feedback:u.feedback,error:u.error,attempt:u.attempt,tests:u.tests}:s; }));
    };
    const t=window.setInterval(tick,pendingCount>0?2000:15000); void tick();
    return ()=>window.clearInterval(t);
@@ -158,10 +162,16 @@ export default function App(){
 
  // ---------- การกระทำของนักศึกษา ----------
  const createSubmission=async(query:string,aid:string,qid:string):Promise<string>=>{
-   const r=await api.post<{id:string;attempt:number;submittedAt:string;grade:Submission['grade'];score:number;feedback:string;error:string}>('/submissions',{studentId,assignmentId:aid,questionId:qid,query});
+   const r=await api.post<{id:string;attempt:number;submittedAt:string;grade:Submission['grade'];score:number;feedback:string;error:string;tests?:Submission['tests']}>('/submissions',{studentId,assignmentId:aid,questionId:qid,query});
    const sub:Submission={id:r.id,studentId,assignmentId:aid,questionId:qid,query,submittedAt:fmtTime(r.submittedAt),attempt:r.attempt,grade:r.grade,score:r.score,feedback:r.feedback,error:r.error,verify:'Pending',attendance:'Not Checked'};
    setStudentSubs(prev=>[sub,...prev]);
    return sub.id;
+ };
+ const submitBatch=async(aid:string,answers:{questionId:string;query:string}[]):Promise<BatchResult[]>=>{
+   const r=await api.post<{results:(BatchResult&{submission?:{id:string;attempt:number;submittedAt:string;grade:Submission['grade'];score:number;feedback:string;error:string}})[]}>('/submissions/batch',{studentId,assignmentId:aid,answers});
+   const added:Submission[]=r.results.filter(x=>x.submission).map(x=>({id:x.submission!.id,studentId,assignmentId:aid,questionId:x.questionId,query:answers.find(a=>a.questionId.toLowerCase()===x.questionId.toLowerCase())?.query??'',submittedAt:fmtTime(x.submission!.submittedAt),attempt:x.submission!.attempt,grade:x.submission!.grade,score:x.submission!.score,feedback:x.submission!.feedback,error:x.submission!.error,verify:'Pending',attendance:'Not Checked'}));
+   if(added.length)setStudentSubs(prev=>[...added,...prev]);
+   return r.results.map(({questionId,status,message,submission})=>({questionId,status,message,submissionId:submission?.id}));
  };
  const saveStudentId=(id:string)=>{ localStorage.setItem(STUDENT_KEY,id); setStudentId(id); };
  const changeStudent=()=>{ localStorage.removeItem(STUDENT_KEY); setStudentId(''); go('/'); };
@@ -195,6 +205,7 @@ export default function App(){
  });
  const deleteAssignment=(id:string)=>act(async()=>{ await api.del(`/ta/assignments/${id}`); await refreshTa(); });
  const addQuestion=(aid:string,q:Question)=>act(async()=>{ const {id:_id,...body}=q; await api.post(`/ta/assignments/${aid}/questions`,body); await refreshTa(); });
+ const importQuestions=async(aid:string,rows:ImportRow[],replace:boolean,dryRun:boolean)=>{ const r=await api.post<ImportResult>(`/ta/assignments/${aid}/questions/import`,{rows,replace,dryRun}); if(!dryRun) await refreshTa(); return r; };
  const updateQuestion=(aid:string,q:Question)=>act(async()=>{ await api.put(`/ta/assignments/${aid}/questions/${q.id}`,toQuestion(q)); await refreshTa(); });
  const deleteQuestion=(aid:string,qid:string)=>act(async()=>{ await api.del(`/ta/assignments/${aid}/questions/${qid}`); await refreshTa(); });
  const datasetBody=(d:Dataset)=>({name:d.name,description:d.description,graphType:d.graphType,nodes:d.nodes,relationships:d.relationships,neo4jDatabase:d.neo4jDatabase,setupCypher:d.setupCypher});
@@ -202,6 +213,7 @@ export default function App(){
  const updateDataset=(d:Dataset)=>act(async()=>{ await api.put(`/ta/datasets/${d.id}`,datasetBody(d)); await refreshTa(); });
  // สองฟังก์ชันนี้คืนผล/โยน error ให้ modal แสดงเอง
  const loadDataset=async(id:string,reset:boolean)=>{ const r=await api.post<{statements:number;nodes:number;relationships:number}>(`/ta/datasets/${id}/load`,{reset}); await refreshTa(); return r; };
+ const testAll:TestAllRunner=body=>api.post('/ta/test-tests',body);
  const testQuery=(query:string,datasetId:string)=>api.post<TestResult>('/ta/test-query',{query,datasetId});
 
  const taLogout=()=>{ setSession(null); setTokenState(null); setTaUser(null); setTa(null); go('/ta/login'); };
@@ -215,10 +227,10 @@ export default function App(){
  let content;
  if(role==='student'){
    content=!studentId?<StudentGate onSave={saveStudentId}/>:!pub?(loadError?retry:<p className="inline-note">Loading assignments…</p>):
-     page==='student-queue'?<StudentQueue studentId={studentId}/>:<StudentViews page={page} student={currentStudent} assignments={pub.assignments} datasets={pub.datasets} submissions={studentSubs} activeSubmission={activeSubmission} selectedAssignment={assignmentId} selectedQuestion={questionId} navigate={navigate} onSubmit={createSubmission} openSubmission={openSubmission} onChangeStudent={changeStudent}/>;
+     page==='student-queue'?<StudentQueue studentId={studentId}/>:<StudentViews page={page} student={currentStudent} assignments={pub.assignments} datasets={pub.datasets} submissions={studentSubs} activeSubmission={activeSubmission} selectedAssignment={assignmentId} selectedQuestion={questionId} navigate={navigate} onSubmit={createSubmission} onSubmitBatch={submitBatch} openSubmission={openSubmission} onChangeStudent={changeStudent}/>;
  } else {
    content=!token?<TaLogin onLogin={u=>{setTokenState(getToken());setTaUser(u);}}/>:!ta?(loadError?retry:<p className="inline-note">Loading workspace…</p>):
-     page==='ta-queue'?<Suspense fallback={<p className="inline-note">Loading…</p>}><TaQueuePage onNotice={setNotice}/></Suspense>:<Suspense fallback={<p className="inline-note">Loading…</p>}><TaViews page={page} students={ta.students} assignments={ta.assignments} datasets={ta.datasets} submissions={ta.submissions} activeSubmission={activeSubmission} detail={detail?.id===activeSubmission?detail:null} user={taUser} navigate={navigate} openSubmission={openSubmission} updateSubmission={updateSubmission} updateAttendance={updateAttendance} addAssignment={addAssignment} updateAssignment={updateAssignment} deleteAssignment={deleteAssignment} addQuestion={addQuestion} updateQuestion={updateQuestion} deleteQuestion={deleteQuestion} addDataset={addDataset} updateDataset={updateDataset} loadDataset={loadDataset} testQuery={testQuery} regrade={regrade} importStudents={importStudents} onLogout={taLogout} studentRoute={page==='ta-student-detail'||page==='ta-verification'?route.sid:undefined} routeAssignment={route.aid} routeQuestion={route.qid}/></Suspense>;
+     page==='ta-queue'?<Suspense fallback={<p className="inline-note">Loading…</p>}><TaQueuePage onNotice={setNotice}/></Suspense>:<Suspense fallback={<p className="inline-note">Loading…</p>}><TaViews page={page} students={ta.students} assignments={ta.assignments} datasets={ta.datasets} submissions={ta.submissions} activeSubmission={activeSubmission} detail={detail?.id===activeSubmission?detail:null} user={taUser} navigate={navigate} openSubmission={openSubmission} updateSubmission={updateSubmission} updateAttendance={updateAttendance} addAssignment={addAssignment} updateAssignment={updateAssignment} deleteAssignment={deleteAssignment} addQuestion={addQuestion} updateQuestion={updateQuestion} deleteQuestion={deleteQuestion} addDataset={addDataset} updateDataset={updateDataset} loadDataset={loadDataset} importQuestions={importQuestions} notify={setNotice} testAll={testAll} testQuery={testQuery} regrade={regrade} importStudents={importStudents} onLogout={taLogout} studentRoute={page==='ta-student-detail'||page==='ta-verification'?route.sid:undefined} routeAssignment={route.aid} routeQuestion={route.qid}/></Suspense>;
  }
  const apiLabel=health==='down'?'API unreachable':health===null?'Connecting…':health.neo4j?'API · Neo4j connected':'API · Neo4j offline';
 

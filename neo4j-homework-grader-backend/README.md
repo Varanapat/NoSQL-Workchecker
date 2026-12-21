@@ -1,18 +1,17 @@
 # Neo4j Homework Grader — Backend (แกนหลัก)
 
-Node + TypeScript (Express) · แอป DB = SQLite (`node:sqlite` ในตัว Node ไม่ต้องติดตั้งเพิ่ม) · ตรวจงานด้วย Neo4j ผ่าน `neo4j-driver`
+Node + TypeScript (Express) · แอป DB = SQLite (`node:sqlite` ในตัว Node ไม่ต้องติดตั้งเพิ่ม) · ตรวจงานด้วย relate (engine Cypher ฝังในแอป) ผ่าน `neo4j-driver`
 ออกแบบตาม `System.md` และ type ใน front-end (`src/types.ts`)
 
 ## เริ่มใช้งาน
 
 ```bash
-cp .env.example .env        # แก้ AUTH_SECRET, TA_USERS, รหัส Neo4j
+cp .env.example .env        # แก้ AUTH_SECRET, TA_USERS
 npm run dev                 # http://localhost:4000
 npm run seed                # (ทางเลือก) ข้อมูลตัวอย่าง HW-01 + dataset Social Network
 npm test                    # unit test ของ comparator / logic / csv
-docker compose up -d        # (ทางเลือก) Neo4j สำหรับตรวจ — แยกจาก Desktop ของนักศึกษา
 ```
-หลัง seed: login TA → `POST /api/ta/datasets/ds-social/load` เพื่อโหลดกราฟตัวอย่างเข้า Neo4j
+หลัง seed: login TA → `POST /api/ta/datasets/ds-social/load` เพื่อตรวจว่า Setup Cypher ใช้ได้และนับ node/relationship (ไม่ต้องมีฐานข้อมูลกราฟแยก)
 
 ## โครงสร้าง (แก้ตรงไหนเมื่อไร)
 
@@ -27,13 +26,13 @@ docker compose up -d        # (ทางเลือก) Neo4j สำหรั�
 | `src/grader/logic.ts` | ตรวจ Logic จากรายการ operators ของโจทย์ |
 | `src/grader/grade.ts` | flow ตรวจ 1 submission + จัดประเภท error |
 | `src/grader/queue.ts` | คิวในหน่วยความจำ จำกัดจำนวนที่รันพร้อมกัน; เริ่มระบบใหม่จะตรวจงานที่ค้าง Pending ต่อ |
-| `src/neo4j.ts` | รัน Cypher แบบ READ-only + timeout + จำกัดแถว (rollback เสมอ) |
+| `src/engine.ts` + `src/engine-worker.ts` | ตัวรัน Cypher ด้วย [relate](https://relatedb.ai) (ฝังในแอป ไม่ต้องมี Neo4j): ทุกครั้งสร้างกราฟใหม่ในหน่วยความจำจาก Setup Cypher, รันในโปรเซสลูกที่ถูกตัดเมื่อเกิน timeout/หน่วยความจำ, รับเฉพาะ query อ่านอย่างเดียว |
 
 ## Flow การตรวจ
 
-ส่งงาน → บันทึก version ใหม่ (Pending) → เข้าคิว → รัน query ใน transaction โหมด READ →
+ส่งงาน → บันทึก version ใหม่ (Pending) → เข้าคิว → รัน query บนกราฟใหม่ (โหมดอ่านอย่างเดียว) →
 - error จาก query นักศึกษา (syntax ฯลฯ) → **Incorrect** + ข้อความ error
-- timeout / Neo4j ล่ม / config โจทย์ผิด → **Needs Review** (ไม่ตัดสินผิดเอง)
+- timeout / ใช้หน่วยความจำเกิน / engine ล่ม / config โจทย์ผิด → **Needs Review** (ไม่ตัดสินผิดเอง)
 - ผลไม่ตรง expected → **Incorrect**
 - ผลตรง แต่ไม่พบ operator ที่โจทย์กำหนด (ช่อง `operators` เช่น `OPTIONAL MATCH, COUNT`) → **Needs Review**
 - ผลตรงและมี operator ครบ → **Correct** ได้คะแนนเต็ม
@@ -51,7 +50,7 @@ docker compose up -d        # (ทางเลือก) Neo4j สำหรั�
 
 | Method | Path | |
 |---|---|---|
-| GET | `/api/health` | สถานะ API + Neo4j |
+| GET | `/api/health` | สถานะ API + ตัวรัน query (คีย์ `neo4j` คงชื่อเดิมไว้เพื่อความเข้ากันได้) |
 | GET | `/api/assignments`, `/api/assignments/:id` | เฉพาะงานที่ Open — ไม่มีเฉลย/expected/hidden |
 | POST | `/api/submissions` | `{studentId, assignmentId, questionId, query}` → 202 (ตรวจเบื้องหลัง) |
 | GET | `/api/submissions/:id` | ผลของ submission นั้น (poll จนกว่า `status` ≠ `Pending`) |
@@ -62,7 +61,7 @@ docker compose up -d        # (ทางเลือก) Neo4j สำหรั�
 |---|---|---|
 | GET/POST/PUT/DELETE | `/api/ta/assignments[/:id]` | CRUD งาน |
 | POST/PUT/DELETE | `/api/ta/assignments/:aid/questions[/:qid]` | CRUD โจทย์ |
-| GET/POST/PUT | `/api/ta/datasets[/:id]` · POST `/:id/load` | จัดการ dataset / โหลดเข้า Neo4j |
+| GET/POST/PUT | `/api/ta/datasets[/:id]` · POST `/:id/load` | จัดการ dataset / ตรวจ Setup Cypher |
 | POST | `/api/ta/test-query` | ทดลองรัน Reference Query (คืน `expected` พร้อมใช้) |
 | GET | `/api/ta/submissions` | filter: `assignmentId questionId studentId grade verify current` |
 | GET/PATCH | `/api/ta/submissions/:id` | รายละเอียด+ประวัติ / ปรับ grade, score, feedback, verify, note |
@@ -75,9 +74,8 @@ docker compose up -d        # (ทางเลือก) Neo4j สำหรั�
 ## การตัดสินใจที่ควรทบทวน
 - **SQLite แทน PostgreSQL** (ใน System.md เสนอ PostgreSQL) เพื่อให้รันได้ทันทีโดยไม่ต้องติดตั้ง — เหมาะกับ ~30 คน ย้ายภายหลังได้
 - **นักศึกษาไม่มี login** → ไม่มี endpoint ดูประวัติรายคน (ใครก็เดารหัสนักศึกษาได้) ผลดูได้ด้วย submission id เท่านั้น; หน้า Submission history ของนักศึกษาต้องรอ login ตามที่ System.md ระบุไว้ใน Future Work
-- Neo4j **Community มี database เดียว** → dataset หลายชุดต้องโหลด/reset สลับกัน หรือใช้ Enterprise ที่กำหนด `neo4jDatabase` ต่อ dataset ได้
+- **ตัวตรวจคือ relate ไม่ใช่ Neo4j** (v1.6, Apache-2.0): ทดสอบแล้วว่าโจทย์ HW-01/HW-02 และ query แบบที่นักศึกษาเขียนให้ผลตรงกับ Neo4j (ต่างที่ลำดับสมาชิกใน list ที่ไม่มี ORDER, `id()`/`elementId()`) แต่ทุกครั้งที่เพิ่มโจทย์ที่ใช้ฟังก์ชันแปลกๆ ควรลองเทียบกับ Neo4j Desktop ก่อน. คอลัมน์ `neo4jDatabase` ของ dataset ไม่ได้ใช้แล้ว
 - ยังไม่ทำ: Hidden dataset, Write query, Excel export, เลือก submission เวอร์ชันอื่นเป็นคะแนน, การปิดรับตาม `deadline` (ตอนนี้ดูจาก `status === 'Open'` อย่างเดียว)
-- ควรสร้าง Neo4j user **read-only** สำหรับ `NEO4J_USER` และใช้ `NEO4J_ADMIN_*` เฉพาะตอนโหลด dataset
 
 ## ต่อกับ front-end (ทำแล้ว)
 - รัน backend (`npm run dev`, พอร์ต 4000) แล้วรัน front-end (`npm run dev` ในโฟลเดอร์ `neo4j-homework-grader-frontend`, พอร์ต 5173) — Vite proxy `/api` ไป backend ให้ (ตั้ง `API_URL` ถ้า backend อยู่ที่อื่น)

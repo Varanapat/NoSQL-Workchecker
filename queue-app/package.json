@@ -1,0 +1,28 @@
+{
+  "name": "nosql-workchecker-queue",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Seat-based 'call a TA' queue for class sessions. Deploys to Vercel (static site + one serverless function + Upstash Redis).",
+  "scripts": {
+    "dev": "vite",
+    "dev:api": "tsx dev/server.ts",
+    "build": "tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test tests/*.test.ts"
+  },
+  "dependencies": {
+    "react": "19.2.8",
+    "react-dom": "19.2.8"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/react": "19.2.17",
+    "@types/react-dom": "19.2.3",
+    "@vitejs/plugin-react": "6.0.5",
+    "tsx": "^4.23.15",
+    "typescript": "6.0.3",
+    "vite": "8.1.3"
+  },
+  "engines": { "node": ">=22" }
+}

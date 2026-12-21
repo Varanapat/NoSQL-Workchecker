@@ -74,6 +74,12 @@ const queueCols = db.prepare('pragma table_info(queue_entries)').all().map((c: a
 if (!queueCols.includes('room')) db.exec("alter table queue_entries add column room text not null default 'A'");
 db.exec('create index if not exists idx_queue_active on queue_entries (status, room, seat)');
 if (!questionCols.includes('forbidden')) db.exec("alter table questions add column forbidden text not null default ''");
+// tests = test เพิ่มเติมของข้อ (JSON array, ดู grader/tests.ts); test_results = ผลรายtest ของการส่งแต่ละครั้ง (JSON array)
+if (!questionCols.includes('params')) db.exec("alter table questions add column params text not null default ''"); // พารามิเตอร์ $name ของ test หลัก (JSON object)
+if (!questionCols.includes('show_expected')) db.exec('alter table questions add column show_expected integer not null default 0'); // 1 = นักศึกษาเห็นผลที่คาดหวังของ test ที่ไม่ซ่อน
+if (!questionCols.includes('tests')) db.exec("alter table questions add column tests text not null default ''");
+const subCols = db.prepare('pragma table_info(submissions)').all().map((c: any) => c.name);
+if (!subCols.includes('test_results')) db.exec("alter table submissions add column test_results text not null default ''");
 
 export type Row = Record<string, any>;
 type P = SQLInputValue | undefined;

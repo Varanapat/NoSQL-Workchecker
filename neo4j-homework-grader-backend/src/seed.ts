@@ -1,4 +1,4 @@
-// สร้างข้อมูลตัวอย่าง (HW-01 บน Social Network) เพื่อลองระบบ:  npm run seed   แล้วใน TA โหลด dataset เข้า Neo4j (POST /api/ta/datasets/ds-social/load)
+// สร้างข้อมูลตัวอย่าง (HW-01 บน Social Network) เพื่อลองระบบ:  npm run seed   แล้วใน TA ตรวจ dataset (POST /api/ta/datasets/ds-social/load)
 import { config } from './config.js';
 import { get, run, syncUsers } from './db.js';
 import { nowIso } from './util.js';
