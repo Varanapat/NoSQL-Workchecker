@@ -76,7 +76,7 @@ export function StudentQueue() {
   const roomMeta = rooms?.find(r => r.room === room);
 
   return <>
-    <PageTitle eyebrow="CHECK QUEUE" title="Call a TA" description="Pick the class you're attending today, tap the seat you're sitting at, then enter your student ID to call a TA to check your assignment. Joining from another section? Use your own student ID as usual."/>
+    <PageTitle eyebrow="CHECK QUEUE" title="Call a TA" description="Pick the class you're attending today, tap the seat you're sitting at, then choose your name from the list to call a TA to check your assignment. Joining from another section? Find yourself under “Another section”."/>
     {err && <div className="api-banner" role="alert"><span>{err}</span><button onClick={() => { setErr(''); void refresh(); }}>Retry</button></div>}
     {rooms && <div className="queue-tabs" role="tablist" aria-label="Class session">
       {rooms.map(r => <button key={r.room} role="tab" aria-selected={room === r.room} className={room === r.room ? 'on' : ''} onClick={() => setRoom(r.room)}>

@@ -465,6 +465,21 @@ export function createApp(deps: Deps) {
       body: { ...roomInfo(room), date: d, closed: att.closed, seats, checkedIn: seats.filter((x) => x.status !== 'free').length, total } };
   }
 
+  /** รายชื่อให้นักศึกษาเลือกจาก dropdown (ลดการพิมพ์ผิด): คนที่ "ควรมา" ห้องนี้วันนี้อยู่บนสุดตามลำดับในชีท แล้วตามด้วยกลุ่มอื่น (ลา/ย้ายวัน) */
+  async function rosterList(r: Req) {
+    needCode(r);
+    const room = parseRoomParam(r.query.get('room'));
+    if (!allow(`roster:${r.ip}`, 60, 60_000, now())) throw bad(429, 'Too many requests. Wait a moment.');
+    const d = dayKey(now());
+    const [att, roster] = await Promise.all([readAtt(d, room), deps.roster()]);
+    const exp = expectedSections(room, d);
+    const rank = (s: Student) => (s.section && exp.includes(s.section) ? 0 : s.section ? 1 : 2);
+    const list = [...roster.students.values()].map((s, i) => ({ s, i })).sort((a, b) => rank(a.s) - rank(b.s) || a.i - b.i).map((x) => x.s);
+    const dupes = new Map<string, number>(); for (const s of list) dupes.set(s.name, (dupes.get(s.name) ?? 0) + 1);
+    // ไม่ส่งรหัสนักศึกษา: ชื่อซ้ำเท่านั้นที่ได้ท้ายรหัส 3 ตัวไว้แยกแยะ
+    return { status: 200, body: { people: list.map((s) => { const rec = att.byId.get(s.id); const home = rank(s) === 0; return { ref: refOf(s.id), name: s.name || s.id, tag: (dupes.get(s.name) ?? 0) > 1 ? s.id.slice(-3) : null, home, section: home || !s.section ? null : SECTIONS[s.section].name, done: !!rec && rec.status !== 'Absent' }; }) } };
+  }
+
   async function attend(r: Req) {
     needCode(r);
     const room = parseRoomParam(r.body?.room), seat = r.body?.seat, ref = String(r.body?.ref ?? '');
@@ -593,6 +608,7 @@ export function createApp(deps: Deps) {
     if (is('GET', '/api/rooms')) return { status: 200, headers: { 'cache-control': 'public, s-maxage=60' }, body: { classCode: !!classCode(), rooms: ROOM_IDS.map(roomInfo) } };
     if (is('GET', '/api/state')) return state(parseRoomParam(r.query.get('room')));
     if (is('GET', '/api/lookup')) return lookup(r);
+    if (is('GET', '/api/roster')) return rosterList(r);
     if (is('POST', '/api/call')) return call(r);
     if (is('POST', '/api/cancel')) return cancel(r);
     if (is('GET', '/api/attend-state')) return attendState(parseRoomParam(r.query.get('room')));

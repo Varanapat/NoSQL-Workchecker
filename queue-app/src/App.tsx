@@ -42,7 +42,7 @@ export default function App() {
       <nav className="side-nav" aria-label="Primary navigation">
         <button className={`nav-item ${page === 'checkin' ? 'active' : ''}`} onClick={() => go('/checkin')}><Icon name="check"/>Check in</button>
         <button className={`nav-item ${page === 'queue' ? 'active' : ''}`} onClick={() => go('/')}><Icon name="clipboard"/>Call a TA</button>
-        <button className={`nav-item ${page === 'ta-queue' ? 'active' : ''}`} onClick={() => go('/ta')}><Icon name="users"/>{token ? 'Check queue (TA)' : 'TA sign-in'}</button>
+        {token && <button className={`nav-item ${page === 'ta-queue' ? 'active' : ''}`} onClick={() => go('/ta')}><Icon name="users"/>Check queue (TA)</button>}
         {token && <button className={`nav-item ${page === 'ta-attendance' ? 'active' : ''}`} onClick={() => go('/ta/attendance')}><Icon name="calendar"/>Attendance (TA)</button>}
       </nav>
       <div className="sidebar-bottom">

@@ -8,10 +8,12 @@ const { students, warnings } = buildRoster(parseCsv(DEMO_CSV));
 const roster: Roster = { students, warnings, source: 'url', updatedAt: 't', error: null };
 const env = { AUTH_SECRET: 'test-secret', TA_USERS: 'demo:demo1234:Demo TA' } as NodeJS.ProcessEnv;
 let clock = Date.parse('2026-12-22T08:00:00Z');
+let ipSeq = 0; // แต่ละ make() ใช้ IP ของตัวเอง ตัวจำกัดอัตราจึงไม่สะสมข้ามเทสต์
 
 function make(store: Store = new MemoryStore(), e: NodeJS.ProcessEnv = env) {
+  const myIp = `10.0.${Math.floor(++ipSeq / 250)}.${ipSeq % 250}`;
   const app = createApp({ store, roster: async () => roster, env: e, now: () => clock });
-  const call = async (method: string, path: string, body: any = {}, headers: Record<string, string> = {}, ip = '1.1.1.1') => {
+  const call = async (method: string, path: string, body: any = {}, headers: Record<string, string> = {}, ip = myIp) => {
     const u = new URL(path, 'http://x');
     const res = await app({ method, path: u.pathname, query: u.searchParams, headers, body, ip } as Req);
     return { status: res.status, body: res.body as any, headers: res.headers ?? {} };
@@ -255,4 +257,32 @@ test('a student can check in to another section (leave / moved day) and TA sees 
   // TA ปรับสถานะแขกได้ และยกเลิกด้วย ticket ของตัวเอง
   assert.equal((await call('POST', '/api/ta-attend', { room: '203', studentId: '65000004', status: 'Late' }, auth)).status, 200);
   assert.equal((await call('POST', '/api/attend-cancel', { room: '203', ref: anan.ref, ticket: r.body.ticket })).status, 404, 'ticket is dropped after TA edits the status');
+});
+
+test('dropdown roster: expected students first (sheet order), others after, with done flags', async () => {
+  clock += 120_000; // ตัวจำกัดต่อรหัสนักศึกษาเป็นระดับโมดูล: ขยับเวลาให้พ้นหน้าต่าง 1 นาทีของเทสต์ก่อนหน้า
+  const { call, ta } = make(new MemoryStore());
+  const get = async (room: string) => (await call('GET', `/api/roster?room=${room}`)).body.people as { ref: string; name: string; tag: string | null; home: boolean; section: string | null; done: boolean }[];
+  const p308 = await get('308'); // วันอังคาร: กลุ่ม A (IT SEC 1) ควรมาห้อง 308
+  assert.equal(p308.length, 10);
+  assert.deepEqual(p308.slice(0, 4).map((x) => x.name), ['Anchalee Srisuk', 'Boonmee Chaiyo', 'Chanida Wong', 'Anan Srisuk']);
+  assert.deepEqual(p308.slice(0, 4).map((x) => x.home), [true, true, true, true]);
+  assert.equal(p308[4].home, false); assert.equal(p308.find((x) => x.name === 'Dara Pimol')?.section, 'IT (SEC 2)');
+  assert.equal(JSON.stringify(p308).includes('6500000'), false, 'student IDs are never in the public list');
+  const twins = (await get('203')).filter((x) => x.name === 'Somchai Jaidee');
+  assert.deepEqual(twins.map((x) => x.tag), ['009', '010'], 'duplicate names get the last 3 digits');
+  assert.equal(p308[0].tag, null);
+  assert.equal((await get('203')).slice(0, 4).every((x) => x.home), true, 'DSBA is expected in room 203');
+  // เช็คชื่อด้วย ref จากรายชื่อ แล้วต้องขึ้นว่า done
+  const boon = p308[1];
+  assert.equal((await call('POST', '/api/attend', { room: '308', seat: 4, ref: boon.ref })).status, 201);
+  assert.equal((await get('308'))[1].done, true);
+  assert.equal((await get('203'))[0].done, false, 'done is per room');
+  void ta;
+});
+
+test('roster dropdown still honours CLASS_CODE if one is set', async () => {
+  const { call } = make(new MemoryStore(), { ...env, CLASS_CODE: 'abc' });
+  assert.equal((await call('GET', '/api/roster?room=308')).status, 403);
+  assert.equal((await call('GET', '/api/roster?room=308', {}, { 'x-class-code': 'abc' })).status, 200);
 });

@@ -83,7 +83,7 @@ export function StudentCheckin() {
   const mapSeats = q?.seats.map(s => ({ seat: s.seat, type: s.type, status: (fresh && s.seat === here!.seat ? (here!.status === 'Late' ? 'late' : 'present') : s.status) as SeatStatus })) ?? [];
 
   return <>
-    <PageTitle eyebrow="ATTENDANCE" title="Check in" description="Pick the class you're attending today, tap the seat you're sitting at, then enter your student ID. Joining from another section? You can check in here too."/>
+    <PageTitle eyebrow="ATTENDANCE" title="Check in" description="Pick the class you're attending today, tap the seat you're sitting at, then choose your name from the list. Joining from another section? You can check in here too."/>
     {err && <div className="api-banner" role="alert"><span>{err}</span><button onClick={() => { setErr(''); void refresh(); }}>Retry</button></div>}
     {rooms && <div className="queue-tabs" role="tablist" aria-label="Class session">
       {rooms.map(r => <button key={r.room} role="tab" aria-selected={room === r.room} className={room === r.room ? 'on' : ''} onClick={() => setRoom(r.room)}>
