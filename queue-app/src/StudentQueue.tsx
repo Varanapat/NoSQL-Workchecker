@@ -7,7 +7,7 @@ import { Legend, Room, type Layout, type RoomId, type SeatStatus } from './Queue
 interface RoomMeta { room: RoomId; name: string; label: string; day: number; part: 'am' | 'pm'; layout: Layout }
 interface PubSeat { seat: number; type: 'pc' | 'desk'; status: SeatStatus; position: number | null; eid: number | null }
 interface PubState extends RoomMeta { seats: PubSeat[]; waiting: number; checking: number }
-interface Person { ref: string; name: string; hint?: string }
+interface Person { ref: string; name: string; hint?: string; section?: string }
 interface Mine { room: RoomId; seat: number; eid: number; ticket: string; name: string; at: number }
 
 const slot = (r: { day: number; part: 'am' | 'pm' }) => r.day * 2 + (r.part === 'pm' ? 1 : 0);
@@ -78,7 +78,7 @@ export function StudentQueue() {
   const roomMeta = rooms?.find(r => r.room === room);
 
   return <>
-    <PageTitle eyebrow="CHECK QUEUE" title="Call a TA" description="Pick your class, tap the seat you're sitting at, then find your name to call a TA to check your assignment."/>
+    <PageTitle eyebrow="CHECK QUEUE" title="Call a TA" description="Pick the class you're attending today, tap the seat you're sitting at, then find your name to call a TA to check your assignment. Joining from another section? Search your name as usual."/>
     {err && <div className="api-banner" role="alert"><span>{err}</span><button onClick={() => { setErr(''); void refresh(); }}>Retry</button></div>}
     {rooms && <div className="queue-tabs" role="tablist" aria-label="Class session">
       {[...rooms].sort((a, b) => slot(a) - slot(b)).map(r => <button key={r.room} role="tab" aria-selected={room === r.room} className={room === r.room ? 'on' : ''} onClick={() => setRoom(r.room)}>
@@ -142,8 +142,8 @@ function WhoAreYou({ seat, room, roomName, needsCode, onCall, onClose }: { seat:
       <button className="text-button" onClick={() => { setSaved(null); setChosen(null); }}>Not you?</button></div>
     : <>
       <label className="form-field who-search"><span>Find your name</span><input autoFocus autoComplete="off" value={term} onChange={e => setTerm(e.target.value)} placeholder="Type at least 2 letters of your name"/></label>
-      {results.length > 0 && <div className="id-list" role="listbox" aria-label="Matching names">{results.map(r => <button type="button" role="option" aria-selected={false} key={r.ref} onClick={() => setChosen(r)}>{r.name}{r.hint && <small> · {r.hint}</small>}</button>)}</div>}
-      {term.trim().length >= 2 && !results.length && !err && <div className="id-empty">No matching name in this class. Check the spelling, or pick another class above. Ask a TA if you're missing.</div>}
+      {results.length > 0 && <div className="id-list" role="listbox" aria-label="Matching names">{results.map(r => <button type="button" role="option" aria-selected={false} key={r.ref} onClick={() => setChosen(r)}>{r.name}{r.section && <small> · {r.section}</small>}{r.hint && <small> · {r.hint}</small>}</button>)}</div>}
+      {term.trim().length >= 2 && !results.length && !err && <div className="id-empty">No matching name. Check the spelling, or ask a TA.</div>}
     </>}
     {err && <div className="form-hint api-error-text">{err}</div>}
   </div>;

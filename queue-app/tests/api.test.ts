@@ -27,7 +27,9 @@ async function flow(store: Store) {
   const found = (await call('GET', '/api/search?room=A&q=srisuk')).body.results;
   assert.deepEqual(found.map((r: any) => r.name).sort(), ['Anan Srisuk', 'Anchalee Srisuk']);
   assert.equal(JSON.stringify(found).includes('6500000'), false, 'student IDs must not be returned');
-  assert.equal((await call('GET', '/api/search?room=B&q=srisuk')).body.results.length, 0);
+  const cross = (await call('GET', '/api/search?room=B&q=srisuk')).body.results; // ย้ายวันมาเรียนกลุ่ม B ได้
+  assert.deepEqual(cross.map((r: any) => r.section), ['IT (SEC 1)', 'IT (SEC 1)']);
+  assert.equal(found.some((r: any) => r.section), false, 'no tag for own section');
   const dup = (await call('GET', '/api/search?room=C&q=somchai')).body.results;
   assert.equal(dup.length, 2); assert.match(dup[0].hint, /ID ends/);
 
@@ -37,7 +39,8 @@ async function flow(store: Store) {
   assert.equal(c1.status, 201); assert.equal(c1.body.position, 1); assert.ok(c1.body.ticket);
   assert.equal((await call('POST', '/api/call', { room: 'A', seat: 12, ref: found[0].ref })).status, 409, 'seat already taken');
   assert.equal((await call('POST', '/api/call', { room: 'A', seat: 13, ref: anan.ref })).status, 409, 'same student twice');
-  assert.equal((await call('POST', '/api/call', { room: 'B', seat: 5, ref: anan.ref })).status, 404, 'name is not in that room');
+  assert.equal((await call('POST', '/api/call', { room: 'B', seat: 5, ref: anan.ref })).status, 409, 'already queued in another session');
+  assert.equal((await call('POST', '/api/call', { room: 'B', seat: 5, ref: 'not-a-ref' })).status, 404, 'unknown name');
   assert.equal((await call('POST', '/api/call', { room: 'A', seat: 999, ref: anan.ref })).status, 400);
 
   const st = await call('GET', '/api/state?room=A');

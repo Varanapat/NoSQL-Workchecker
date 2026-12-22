@@ -323,11 +323,12 @@ export function createApp(deps: Deps) {
     if (!allow(`search:${r.ip}`, 120, 60_000, now())) throw bad(429, 'Too many searches. Wait a moment.');
     const { students } = await deps.roster();
     const tokens = q.split(/\s+/);
-    const list = [...students.values()].filter((s) => s.room === room && s.name).filter((s) => { const n = s.name.toLowerCase().replace(/\./g, ''); return tokens.every((t) => n.includes(t)); });
-    list.sort((a, b) => Number(b.name.toLowerCase().startsWith(q)) - Number(a.name.toLowerCase().startsWith(q)) || a.name.localeCompare(b.name));
+    // ไม่จำกัดกลุ่ม: นักศึกษาลา/ย้ายวันมาใช้คาบอื่นได้ แต่คนในกลุ่มของคาบนี้ขึ้นก่อน
+    const list = [...students.values()].filter((s) => s.name).filter((s) => { const n = s.name.toLowerCase().replace(/\./g, ''); return tokens.every((t) => n.includes(t)); });
+    list.sort((a, b) => Number(b.room === room) - Number(a.room === room) || Number(b.name.toLowerCase().startsWith(q)) - Number(a.name.toLowerCase().startsWith(q)) || a.name.localeCompare(b.name));
     const dupes = new Map<string, number>();
-    for (const s of students.values()) if (s.room === room) dupes.set(s.name, (dupes.get(s.name) ?? 0) + 1);
-    return { status: 200, body: { results: list.slice(0, 8).map((s) => ({ ref: refOf(s.id), name: s.name, ...(dupes.get(s.name)! > 1 ? { hint: `ID ends ${s.id.slice(-3)}` } : {}) })) } };
+    for (const s of students.values()) dupes.set(s.name, (dupes.get(s.name) ?? 0) + 1);
+    return { status: 200, body: { results: list.slice(0, 8).map((s) => ({ ref: refOf(s.id), name: s.name, ...(s.room !== room && s.room ? { section: ROOM_SCHEDULE[s.room].name } : {}), ...(dupes.get(s.name)! > 1 ? { hint: `ID ends ${s.id.slice(-3)}` } : {}) })) } };
   }
 
   async function call(r: Req) {
@@ -337,8 +338,8 @@ export function createApp(deps: Deps) {
     if (!allow(`call:${r.ip}`, 60, 60_000, now())) throw bad(429, 'Too many requests. Wait a moment and try again.');
     const { students } = await deps.roster();
     if (!students.size) throw bad(503, "The class list isn't available right now. Ask a TA.");
-    const student = [...students.values()].find((s) => s.room === room && sameText(refOf(s.id), ref));
-    if (!student) throw bad(404, "We couldn't find that name in this room. Search again, or ask a TA.");
+    const student = [...students.values()].find((s) => sameText(refOf(s.id), ref));
+    if (!student) throw bad(404, "We couldn't find that name. Search again, or ask a TA.");
     if (!allow(`call-id:${student.id}`, 6, 60_000, now())) throw bad(429, 'Too many requests. Wait a moment and try again.');
     const e = await enqueue(room, seat, student);
     const { pos } = await readRoom(room);
