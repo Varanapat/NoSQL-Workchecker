@@ -7,7 +7,7 @@ import { Legend, Room, type Layout, type RoomId, type SeatStatus } from './Queue
 interface RoomMeta { room: RoomId; name: string; label: string; day: number; part: 'am' | 'pm'; layout: Layout }
 interface PubSeat { seat: number; type: 'pc' | 'desk'; status: 'free' | 'present' | 'late' }
 interface PubState extends RoomMeta { date: string; closed: boolean; seats: PubSeat[]; checkedIn: number; total: number }
-interface Person { ref: string; name: string; done: boolean; hint?: string }
+interface Person { ref: string; name: string; done: boolean; hint?: string; home: boolean; section: string | null }
 interface Mine { room: RoomId; date: string; seat: number; ref: string; name: string; ticket: string; status: 'Present' | 'Late'; at: number }
 
 const slot = (r: { day: number; part: 'am' | 'pm' }) => r.day * 2 + (r.part === 'pm' ? 1 : 0);
@@ -85,7 +85,7 @@ export function StudentCheckin() {
   const mapSeats = q?.seats.map(s => ({ seat: s.seat, type: s.type, status: (fresh && s.seat === here!.seat ? (here!.status === 'Late' ? 'late' : 'present') : s.status) as SeatStatus })) ?? [];
 
   return <>
-    <PageTitle eyebrow="ATTENDANCE" title="Check in" description="Pick your class, tap the seat you're sitting at, then choose your name from the list."/>
+    <PageTitle eyebrow="ATTENDANCE" title="Check in" description="Pick the class you're attending today, tap the seat you're sitting at, then choose your name from the list. Joining from another section? You can check in here too."/>
     {err && <div className="api-banner" role="alert"><span>{err}</span><button onClick={() => { setErr(''); void refresh(); }}>Retry</button></div>}
     {rooms && <div className="queue-tabs" role="tablist" aria-label="Class session">
       {[...rooms].sort((a, b) => slot(a) - slot(b)).map(r => <button key={r.room} role="tab" aria-selected={room === r.room} className={room === r.room ? 'on' : ''} onClick={() => setRoom(r.room)}>
@@ -96,7 +96,7 @@ export function StudentCheckin() {
       <strong>{here.name}</strong> is checked in at seat {here.seat}{here.status === 'Late' ? ' (late)' : ''}. Wrong seat? Tap it to change.</div>}
     {msg && <div className="queue-status">{msg}</div>}
     <div className="queue-panel">
-      <div className="queue-head"><Legend kind="attendance"/>{q && <span className="inline-note">{q.checkedIn} of {q.total} checked in</span>}</div>
+      <div className="queue-head"><Legend kind="attendance"/>{q && <span className="inline-note">{q.checkedIn} checked in · {q.total} in this section</span>}</div>
       {!q ? (err ? null : <p className="inline-note">Loading the seat map…</p>) : <Room layout={q.layout} mine={here?.seat ?? null} onPick={onPick} seats={mapSeats}/>}
     </div>
     {pick && room && q && (here && here.seat === pick
@@ -126,7 +126,8 @@ function NamePicker({ seat, room, roomName, needsCode, onCheckIn, onClose }: { s
 
   const shown = useMemo(() => {
     const t = term.trim().toLowerCase().replace(/\./g, '');
-    return (names ?? []).map((n, i) => ({ ...n, no: i + 1 })).filter(n => !t || t.split(/\s+/).every(w => n.name.toLowerCase().replace(/\./g, '').includes(w)));
+    let no = 0;
+    return (names ?? []).map(n => ({ ...n, no: n.home ? ++no : 0 })).filter(n => !t || t.split(/\s+/).every(w => n.name.toLowerCase().replace(/\./g, '').includes(w)));
   }, [names, term]);
 
   const confirm = async () => {
@@ -153,9 +154,11 @@ function NamePicker({ seat, room, roomName, needsCode, onCheckIn, onClose }: { s
       <label className="form-field who-search"><span>Choose your name</span><input autoComplete="off" value={term} onChange={e => setTerm(e.target.value)} placeholder="Type to filter the list"/></label>
       {!names ? (err ? null : <p className="inline-note">Loading the class list…</p>) :
         <div className="name-list" role="listbox" aria-label="Class list">
-          {shown.map(n => <button type="button" role="option" aria-selected={false} key={n.ref} disabled={n.done} onClick={() => setChosen(n)}>
-            <span className="no">{n.no}</span><span>{n.name}{n.hint && <small> · {n.hint}</small>}</span>{n.done && <span className="done">Checked in</span>}</button>)}
-          {!shown.length && <div className="id-empty">{names.length ? 'No name matches. Check the spelling, or pick another class above.' : 'No names for this class yet. Ask a TA.'}</div>}
+          {shown.map((n, i) => <div key={n.ref} style={{ display: 'contents' }}>
+            {!n.home && (i === 0 || shown[i - 1].home) && <div className="name-divider">Other sections <small>· if you're joining this class today (leave / moved day), find your name here</small></div>}
+            <button type="button" role="option" aria-selected={false} disabled={n.done} onClick={() => setChosen(n)}>
+              <span className="no">{n.home ? n.no : ''}</span><span>{n.name}{n.hint && <small> · {n.hint}</small>}{!n.home && n.section && <small> · {n.section}</small>}</span>{n.done && <span className="done">Checked in</span>}</button></div>)}
+          {!shown.length && <div className="id-empty">{names.length ? 'No name matches. Check the spelling, or ask a TA.' : 'No names yet. Ask a TA.'}</div>}
         </div>}
     </>}
     {err && <div className="form-hint api-error-text">{err}</div>}

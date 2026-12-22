@@ -454,16 +454,17 @@ export function createApp(deps: Deps) {
       body: { ...roomInfo(room), date: d, closed: att.closed, seats, checkedIn: seats.filter((x) => x.status !== 'free').length, total } };
   }
 
-  /** รายชื่อของกลุ่มนั้น "ตามลำดับในชีท" (ไม่มีรหัสนักศึกษา) พร้อมบอกว่าใครเช็คชื่อแล้ว */
+  /** รายชื่อทั้งหมดในชีท: คนในกลุ่มของคาบนี้มาก่อน (ตามลำดับในชีท) แล้วตามด้วยกลุ่มอื่น เพราะนักศึกษาลา/ย้ายวันมาเรียนคาบอื่นได้ (ไม่มีรหัสนักศึกษา) */
   async function attendNames(r: Req) {
     needCode(r);
     const room = parseRoomParam(r.query.get('room'));
     if (!allow(`names:${r.ip}`, 60, 60_000, now())) throw bad(429, 'Too many requests. Wait a moment.');
     const [att, roster] = await Promise.all([readAtt(dayKey(now()), room), deps.roster()]);
-    const list = [...roster.students.values()].filter((s) => s.room === room && s.name);
+    const all = [...roster.students.values()].filter((s) => s.name);
+    const list = [...all.filter((s) => s.room === room), ...ROOM_IDS.filter((x) => x !== room).flatMap((x) => all.filter((s) => s.room === x)), ...all.filter((s) => !s.room)];
     const dupes = new Map<string, number>();
     for (const s of list) dupes.set(s.name, (dupes.get(s.name) ?? 0) + 1);
-    return { status: 200, body: { names: list.map((s) => { const rec = att.byId.get(s.id); return { ref: refOf(s.id), name: s.name, done: !!rec && rec.status !== 'Absent', ...(dupes.get(s.name)! > 1 ? { hint: `ID ends ${s.id.slice(-3)}` } : {}) }; }) } };
+    return { status: 200, body: { names: list.map((s) => { const rec = att.byId.get(s.id); return { ref: refOf(s.id), name: s.name, home: s.room === room, section: s.room ? ROOM_SCHEDULE[s.room].name : null, done: !!rec && rec.status !== 'Absent', ...(dupes.get(s.name)! > 1 ? { hint: `ID ends ${s.id.slice(-3)}` } : {}) }; }) } };
   }
 
   async function attend(r: Req) {
@@ -475,8 +476,8 @@ export function createApp(deps: Deps) {
     if ((await store.hget(seatKey(d, room), '~closed')) === '1') throw bad(403, 'Check-in is closed for this class. Ask a TA.');
     const { students } = await deps.roster();
     if (!students.size) throw bad(503, "The class list isn't available right now. Ask a TA.");
-    const student = [...students.values()].find((s) => s.room === room && sameText(refOf(s.id), ref));
-    if (!student) throw bad(404, "We couldn't find that name in this class. Pick another class above, or ask a TA.");
+    const student = [...students.values()].find((s) => sameText(refOf(s.id), ref)); // ไม่จำกัดกลุ่ม: ลา/ย้ายวันมาเรียนคาบอื่นได้
+    if (!student) throw bad(404, "We couldn't find that name. Pick it from the list, or ask a TA.");
     if (!allow(`att-id:${student.id}`, 6, 60_000, now())) throw bad(429, 'Too many requests. Wait a moment and try again.');
     const rec: AttRec = { studentId: student.id, name: student.name, room, seat, status: lateNow(room) ? 'Late' : 'Present', at: new Date(now()).toISOString(), by: 'self', ticket: randomBytes(12).toString('base64url') };
     await claimSeat(d, room, seat, student.id);
@@ -494,7 +495,7 @@ export function createApp(deps: Deps) {
     const room = parseRoomParam(r.body?.room), ref = String(r.body?.ref ?? ''), ticket = String(r.body?.ticket ?? '');
     const d = dayKey(now());
     const { students } = await deps.roster();
-    const student = [...students.values()].find((s) => s.room === room && sameText(refOf(s.id), ref));
+    const student = [...students.values()].find((s) => sameText(refOf(s.id), ref));
     const rec = student ? parseRec(await store.hget(recKey(d, room), student.id)) : null;
     if (!student || !rec || !rec.ticket || !ticket || !sameText(rec.ticket, ticket)) throw bad(404, 'No check-in found for you today');
     await store.hdel(recKey(d, room), student.id);
@@ -514,19 +515,24 @@ export function createApp(deps: Deps) {
     days.sort().reverse();
     const rooms = ROOM_IDS.map((room, i) => {
       const att = attParts(hashes[i * 2], hashes[i * 2 + 1]);
-      const students = [...roster.students.values()].filter((s) => s.room === room).map((s) => {
-        const rec = att.byId.get(s.id);
-        return { studentId: s.id, name: s.name, status: rec?.status ?? 'Not Checked', seat: rec?.seat ?? null, zone: rec?.seat ? seatInfo(room, rec.seat).zone : '', at: rec?.at ?? null, by: rec?.by ?? '' };
-      });
-      const count = (st: string) => students.filter((x) => x.status === st).length;
+      const row = (id: string, name: string, home: RoomId | null) => {
+        const rec = att.byId.get(id);
+        return { studentId: id, name, status: rec?.status ?? 'Not Checked', seat: rec?.seat ?? null, zone: rec?.seat ? seatInfo(room, rec.seat).zone : '', at: rec?.at ?? null, by: rec?.by ?? '', guestOf: home && home !== room ? ROOM_SCHEDULE[home].name : null };
+      };
+      const homeIds = new Set<string>();
+      const students = [...roster.students.values()].filter((s) => s.room === room).map((s) => { homeIds.add(s.id); return row(s.id, s.name, s.room); });
+      const guests = [...att.byId.values()].filter((rec) => !homeIds.has(rec.studentId)).map((rec) => row(rec.studentId, roster.students.get(rec.studentId)?.name ?? rec.name, roster.students.get(rec.studentId)?.room ?? null));
+      const everyone = [...students, ...guests];
+      const count = (list: typeof students, st: string) => list.filter((x) => x.status === st).length;
       return {
         room, layout: LAYOUTS[room], schedule: ROOM_SCHEDULE[room], closed: att.closed, lateAfter: hhmm(lateAfter(env.LATE_AFTER, room)),
-        counts: { present: count('Present'), late: count('Late'), absent: count('Absent'), notChecked: count('Not Checked'), total: students.length },
+        counts: { present: count(everyone, 'Present'), late: count(everyone, 'Late'), absent: count(everyone, 'Absent'), notChecked: count(students, 'Not Checked'), total: students.length, guests: guests.filter((x) => x.status === 'Present' || x.status === 'Late').length, homeChecked: students.filter((x) => x.status === 'Present' || x.status === 'Late').length },
         seats: allSeats(room).map((s) => { const rec = att.byId.get(att.bySeat.get(s.seat) ?? ''); const on = rec && rec.seat === s.seat && rec.status !== 'Absent' ? rec : null; return { seat: s.seat, type: s.type, zone: s.zone, status: on ? (on.status === 'Late' ? 'late' : 'present') : 'free', studentId: on?.studentId ?? '', name: on?.name ?? '' }; }),
-        students,
+        students: everyone,
       };
     });
-    return { status: 200, body: { date: d, today, days, sheet: { source: roster.source, updatedAt: roster.updatedAt, error: roster.error, warnings: roster.warnings, students: roster.students.size }, store: store.kind, rooms } };
+    return { status: 200, body: { date: d, today, days, sheet: { source: roster.source, updatedAt: roster.updatedAt, error: roster.error, warnings: roster.warnings, students: roster.students.size }, store: store.kind, rooms,
+      everyone: [...roster.students.values()].map((x) => ({ studentId: x.id, name: x.name, room: x.room })) } };
   }
 
   async function taAttend(r: Req, ta: string) {
@@ -566,11 +572,14 @@ export function createApp(deps: Deps) {
       ROOM_IDS.forEach((room, i) => {
         const byId = new Map<string, AttRec>();
         for (const [id, v] of Object.entries(hashes[i] ?? {})) { const rec = parseRec(v); if (rec) byId.set(id, rec); }
-        for (const s of roster.students.values()) {
-          if (s.room !== room) continue;
-          const rec = byId.get(s.id);
-          rows.push({ date: d, section: ROOM_SCHEDULE[room].name, student_id: s.id, name: s.name, status: rec?.status ?? 'Not Checked', seat: rec?.seat ?? '', checked_by: rec ? (rec.by === 'self' ? 'self check-in' : rec.by) : '', checked_at: rec ? bkkStamp(rec.at) : '' });
-        }
+        const line = (id: string, name: string, home: RoomId | null) => {
+          const rec = byId.get(id);
+          rows.push({ date: d, section: ROOM_SCHEDULE[room].name, student_id: id, name, status: rec?.status ?? 'Not Checked', seat: rec?.seat ?? '', checked_by: rec ? (rec.by === 'self' ? 'self check-in' : rec.by) : '', checked_at: rec ? bkkStamp(rec.at) : '', home_section: home ? ROOM_SCHEDULE[home].name : '' });
+        };
+        const home = [...roster.students.values()].filter((s) => s.room === room);
+        for (const s of home) line(s.id, s.name, s.room);
+        const homeIds = new Set(home.map((s) => s.id));
+        for (const rec of byId.values()) if (!homeIds.has(rec.studentId)) { const st = roster.students.get(rec.studentId); line(rec.studentId, st?.name ?? rec.name, st?.room ?? null); } // มาเรียนคาบอื่น (ลา/ย้ายวัน)
       });
     }
     return { status: 200, body: { rows } };

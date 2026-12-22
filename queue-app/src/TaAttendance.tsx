@@ -5,11 +5,11 @@ import { Badge, Button, EmptyState, Icon, Metric, PageTitle, SearchBox } from '.
 import { Legend, Room, type Layout, type RoomId } from './Queue';
 
 type Status = 'Present' | 'Late' | 'Absent' | 'Not Checked';
-interface Student { studentId: string; name: string; status: Status; seat: number | null; zone: string; at: string | null; by: string }
+interface Student { studentId: string; name: string; status: Status; seat: number | null; zone: string; at: string | null; by: string; guestOf: string | null }
 interface TaSeat { seat: number; type: 'pc' | 'desk'; zone: string; status: 'free' | 'present' | 'late'; studentId: string; name: string }
 interface Schedule { name: string; day: number; part: 'am' | 'pm'; label: string }
-interface AttRoom { room: RoomId; layout: Layout; schedule: Schedule; closed: boolean; lateAfter: string | null; counts: { present: number; late: number; absent: number; notChecked: number; total: number }; seats: TaSeat[]; students: Student[] }
-interface Att { date: string; today: string; days: string[]; store?: 'upstash' | 'memory'; sheet: { source: string; updatedAt: string | null; error: string | null; warnings: string[]; students: number }; rooms: AttRoom[] }
+interface AttRoom { room: RoomId; layout: Layout; schedule: Schedule; closed: boolean; lateAfter: string | null; counts: { present: number; late: number; absent: number; notChecked: number; total: number; guests: number; homeChecked: number }; seats: TaSeat[]; students: Student[] }
+interface Att { date: string; today: string; days: string[]; store?: 'upstash' | 'memory'; sheet: { source: string; updatedAt: string | null; error: string | null; warnings: string[]; students: number }; rooms: AttRoom[]; everyone: { studentId: string; name: string; room: RoomId | null }[] }
 
 const slot = (s: Schedule) => s.day * 2 + (s.part === 'pm' ? 1 : 0);
 const hhmm = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Bangkok' }) : '—');
@@ -50,7 +50,9 @@ export function TaAttendancePage({ onNotice }: { onNotice: (m: string) => void }
   const setStatus = (s: Student, status: Status, seat?: number) => act(() => api.post('/ta-attend', { date: a!.date, room: tab, studentId: s.studentId, status, ...(seat ? { seat } : {}) }));
   const selSeat = room?.seats.find(s => s.seat === seatSel);
   const selStudent = selSeat?.studentId ? room?.students.find(s => s.studentId === selSeat.studentId) : undefined;
-  const unchecked = room?.students.filter(s => s.status === 'Not Checked' || s.status === 'Absent') ?? [];
+  const inRoom = new Map((room?.students ?? []).map(s => [s.studentId, s.status]));
+  const free = (a?.everyone ?? []).filter(x => { const st = inRoom.get(x.studentId); return !st || st === 'Not Checked' || st === 'Absent'; });
+  const unchecked = free.filter(x => x.room === tab), others = free.filter(x => x.room !== tab);
   const exportAll = () => act(async () => { const r = await api.get<{ rows: Record<string, unknown>[] }>('/ta-attendance-export'); downloadCsv('attendance.csv', r.rows); });
 
   return <>
@@ -68,11 +70,11 @@ export function TaAttendancePage({ onNotice }: { onNotice: (m: string) => void }
       {!isToday && <div className="queue-status">Showing {a.date}. Changes here edit that day's record.</div>}
       <div className="queue-tabs" role="tablist" aria-label="Class session">
         {sessions.map(r => <button key={r.room} role="tab" aria-selected={tab === r.room} className={tab === r.room ? 'on' : ''} onClick={() => { setPicked(r.room); setSeatSel(null); }}>
-          <b>{r.schedule.name}</b>{isToday && slot(r.schedule) === cur && <em>Now</em>}<small>{r.counts.present + r.counts.late}/{r.counts.total}</small>{r.closed && <small>closed</small>}</button>)}
+          <b>{r.schedule.name}</b>{isToday && slot(r.schedule) === cur && <em>Now</em>}<small>{r.counts.homeChecked}/{r.counts.total}{r.counts.guests > 0 ? ` +${r.counts.guests}` : ''}</small>{r.closed && <small>closed</small>}</button>)}
       </div>
       {room && <>
         <div className="metric-row">
-          <Metric label="Present" value={room.counts.present} tone=""/>
+          <Metric label="Present" value={room.counts.present} detail={room.counts.guests > 0 ? `incl. ${room.counts.guests} from other sections` : undefined}/>
           <Metric label="Late" value={room.counts.late} detail={room.lateAfter ? `After ${room.lateAfter}` : 'No late rule set'}/>
           <Metric label="Absent (marked)" value={room.counts.absent}/>
           <Metric label="Not checked" value={room.counts.notChecked} detail={`of ${room.counts.total} students`}/>
@@ -84,7 +86,7 @@ export function TaAttendancePage({ onNotice }: { onNotice: (m: string) => void }
             <div className="table-wrap"><table><thead><tr><th>#</th><th>STUDENT</th><th>STATUS</th><th>SEAT</th><th>TIME</th><th>SET</th></tr></thead><tbody>
               {rows.map(s => <tr key={s.studentId}>
                 <td>{s.no}</td>
-                <td><strong>{s.name || 'No name'}</strong><div className="metric-detail">{s.studentId}</div></td>
+                <td><strong>{s.name || 'No name'}</strong><div className="metric-detail">{s.studentId}{s.guestOf ? ` · Guest from ${s.guestOf}` : ''}</div></td>
                 <td><Badge value={s.status}/>{s.by && s.by !== 'self' && <div className="metric-detail">by {s.by}</div>}</td>
                 <td>{s.seat ?? '—'}{s.seat && <div className="metric-detail">{s.zone}</div>}</td>
                 <td>{s.status === 'Not Checked' ? '—' : hhmm(s.at)}</td>
@@ -104,10 +106,10 @@ export function TaAttendancePage({ onNotice }: { onNotice: (m: string) => void }
               ? <div className="queue-confirm assign"><strong>Seat {selSeat.seat} · {selStudent.name}</strong><span className="inline-note">{selStudent.studentId} · {selSeat.zone} · {selStudent.status} at {hhmm(selStudent.at)}</span>
                 <div className="who-row"><Button onClick={() => void setStatus(selStudent, selStudent.status === 'Late' ? 'Present' : 'Late')}>Mark {selStudent.status === 'Late' ? 'present' : 'late'}</Button>
                   <Button variant="danger" onClick={() => void act(async () => { await setStatus(selStudent, 'Not Checked'); setSeatSel(null); })}>Remove check-in</Button><Button variant="ghost" onClick={() => setSeatSel(null)}>Close</Button></div></div>
-              : <form className="queue-confirm assign" onSubmit={e => { e.preventDefault(); const s = unchecked.find(x => x.studentId === assignId); if (s) void act(async () => { await setStatus(s, 'Present', selSeat.seat); setSeatSel(null); }); }}>
+              : <form className="queue-confirm assign" onSubmit={e => { e.preventDefault(); const s = free.find(x => x.studentId === assignId); if (s) void act(async () => { await setStatus({ studentId: s.studentId } as Student, 'Present', selSeat.seat); setSeatSel(null); }); }}>
                 <strong>{room.schedule.name} · seat {selSeat.seat}</strong>
                 <div className="who-row"><select className="select" style={{ flex: 1, minWidth: 180 }} aria-label="Student" value={assignId} onChange={e => setAssignId(e.target.value)}>
-                  <option value="">Choose a student…</option>{unchecked.map(s => <option key={s.studentId} value={s.studentId}>{s.name || s.studentId}{s.status === 'Absent' ? ' (marked absent)' : ''}</option>)}</select>
+                  <option value="">Choose a student…</option>{unchecked.map(s => <option key={s.studentId} value={s.studentId}>{s.name || s.studentId}{inRoom.get(s.studentId) === 'Absent' ? ' (marked absent)' : ''}</option>)}{others.length > 0 && <optgroup label="Other sections (guest)">{others.map(s => <option key={s.studentId} value={s.studentId}>{s.name || s.studentId}</option>)}</optgroup>}</select>
                   <Button variant="primary" type="submit" disabled={!assignId}>Check in here</Button><Button variant="ghost" type="button" onClick={() => setSeatSel(null)}>Close</Button></div></form>)}
           </div>
         </div>

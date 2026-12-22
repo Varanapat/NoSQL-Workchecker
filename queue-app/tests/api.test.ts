@@ -139,9 +139,12 @@ async function attendanceFlow(store: Store) {
   const get = async (room: string) => (await call('GET', `/api/attend-names?room=${room}`)).body.names as { ref: string; name: string; done: boolean; hint?: string }[];
   // รายชื่อตามลำดับในชีท ไม่มีรหัสนักศึกษา
   const namesA = await get('A');
-  assert.deepEqual(namesA.map((n) => n.name), ['Anchalee Srisuk', 'Boonmee Chaiyo', 'Chanida Wong', 'Anan Srisuk']);
+  assert.deepEqual(namesA.filter((n: any) => n.home).map((n) => n.name), ['Anchalee Srisuk', 'Boonmee Chaiyo', 'Chanida Wong', 'Anan Srisuk']);
+  assert.deepEqual(namesA.slice(0, 4).map((n: any) => n.home), [true, true, true, true], 'own section first');
+  assert.equal(namesA.length, 10, 'other sections are listed too (students may move to another day)');
+  assert.equal((namesA as any[]).find((n) => n.name === 'Dara Pimol').section, 'IT (SEC 2)');
   assert.equal(JSON.stringify(namesA).includes('6500000'), false);
-  assert.deepEqual((await get('C')).map((n) => n.hint ?? ''), ['', '', 'ID ends 009', 'ID ends 010']);
+  assert.deepEqual((await get('C')).filter((n: any) => n.home).map((n) => n.hint ?? ''), ['', '', 'ID ends 009', 'ID ends 010']);
   const st0 = (await call('GET', '/api/attend-state?room=A')).body;
   assert.deepEqual([st0.seats.length, st0.checkedIn, st0.total, st0.closed], [90, 0, 4, false]);
 
@@ -152,7 +155,7 @@ async function attendanceFlow(store: Store) {
   assert.equal((await call('POST', '/api/attend', { room: 'A', seat: 5, ref: chanida.ref })).status, 409, 'seat taken');
   const again = await call('POST', '/api/attend', { room: 'A', seat: 6, ref: boonmee.ref });
   assert.equal(again.status, 409); assert.equal(again.body.already, true);
-  assert.equal((await call('POST', '/api/attend', { room: 'B', seat: 6, ref: chanida.ref })).status, 404, 'not in that class');
+  assert.equal((await call('POST', '/api/attend', { room: 'B', seat: 6, ref: 'not-a-ref' })).status, 404, 'unknown name');
   assert.equal((await call('POST', '/api/attend', { room: 'A', seat: 0, ref: chanida.ref })).status, 400);
   // ที่นั่งที่ล้มเหลวต้องไม่ค้าง
   assert.equal((await call('POST', '/api/attend', { room: 'A', seat: 6, ref: chanida.ref })).status, 201);
@@ -173,7 +176,7 @@ async function attendanceFlow(store: Store) {
   const t = (await call('GET', '/api/ta-attendance', {}, auth)).body;
   assert.equal(t.date, '2026-12-22'); assert.ok(t.days.includes('2026-12-22'));
   const A = t.rooms[0];
-  assert.deepEqual(A.counts, { present: 2, late: 0, absent: 0, notChecked: 2, total: 4 });
+  assert.deepEqual(A.counts, { present: 2, late: 0, absent: 0, notChecked: 2, total: 4, guests: 0, homeChecked: 2 });
   assert.deepEqual(A.students.map((x: any) => [x.name, x.status, x.seat]), [['Anchalee Srisuk', 'Not Checked', null], ['Boonmee Chaiyo', 'Present', 7], ['Chanida Wong', 'Present', 6], ['Anan Srisuk', 'Not Checked', null]]);
   assert.equal(A.students[1].by, 'self');
   // TA ปรับสถานะ/ที่นั่ง
@@ -184,7 +187,7 @@ async function attendanceFlow(store: Store) {
   assert.equal((await call('POST', '/api/ta-attend', { room: 'A', studentId: '65000003', status: 'Bogus' }, auth)).status, 400);
   assert.equal((await call('POST', '/api/ta-attend', { room: 'A', studentId: '99999999', status: 'Late' }, auth)).status, 404);
   const t2 = (await call('GET', '/api/ta-attendance', {}, auth)).body.rooms[0];
-  assert.deepEqual(t2.counts, { present: 1, late: 1, absent: 1, notChecked: 1, total: 4 });
+  assert.deepEqual(t2.counts, { present: 1, late: 1, absent: 1, notChecked: 1, total: 4, guests: 0, homeChecked: 2 });
   assert.equal(t2.seats[5].status, 'free', 'absent frees the seat'); assert.equal(t2.seats[7].status, 'present'); assert.equal(t2.seats[6].status, 'late');
   // ที่ถูกทำเครื่องหมายขาด แต่มาถึงแล้วเช็คชื่อเอง -> ได้
   assert.equal((await call('POST', '/api/attend', { room: 'A', seat: 6, ref: chanida.ref })).status, 201);
@@ -202,7 +205,7 @@ async function attendanceFlow(store: Store) {
 
   // ส่งออก: ทุกคนในกลุ่มของวันที่มีข้อมูล
   const ex = (await call('GET', '/api/ta-attendance-export', {}, auth)).body.rows;
-  assert.equal(ex.length, 10); assert.deepEqual(Object.keys(ex[0]), ['date', 'section', 'student_id', 'name', 'status', 'seat', 'checked_by', 'checked_at']);
+  assert.equal(ex.length, 10); assert.deepEqual(Object.keys(ex[0]), ['date', 'section', 'student_id', 'name', 'status', 'seat', 'checked_by', 'checked_at', 'home_section']);
   assert.equal(ex.find((x: any) => x.student_id === '65000002').status, 'Late');
   assert.equal(ex.find((x: any) => x.student_id === '65000005').status, 'Not Checked');
   // วันอื่น
@@ -226,4 +229,29 @@ test('storeFromEnv accepts the prefixed variables Vercel creates and ignores the
   assert.equal(storeFromEnv({ KV_REST_API_URL: 'https://x', KV_REST_API_TOKEN: 't' } as NodeJS.ProcessEnv).kind, 'upstash');
   assert.equal(storeFromEnv({ DB_WORK_KV_REST_API_URL: 'https://x', DB_WORK_KV_REST_API_TOKEN: 't', DB_WORK_KV_REST_API_READ_ONLY_TOKEN: 'ro' } as NodeJS.ProcessEnv).kind, 'upstash');
   assert.equal(storeFromEnv({ DB_WORK_KV_REST_API_URL: 'https://x', DB_WORK_KV_REST_API_READ_ONLY_TOKEN: 'ro' } as NodeJS.ProcessEnv).kind, 'memory', 'read-only token cannot write');
+});
+
+test('a student can check in to another section (leave / moved day) and TA sees them as a guest', async () => {
+  const { call, ta } = make(new MemoryStore());
+  const names = (await call('GET', '/api/attend-names?room=B')).body.names as any[];
+  const anan = names.find((n) => n.name === 'Anan Srisuk'); // เรียนกลุ่ม A (IT SEC 1)
+  assert.equal(anan.home, false); assert.equal(anan.section, 'IT (SEC 1)');
+  const r = await call('POST', '/api/attend', { room: 'B', seat: 9, ref: anan.ref });
+  assert.equal(r.status, 201);
+  assert.equal((await call('GET', '/api/attend-state?room=B')).body.seats[8].status, 'present');
+  assert.equal((await call('GET', '/api/attend-names?room=A')).body.names.find((n: any) => n.name === 'Anan Srisuk').done, false, 'done is per session');
+  const auth = { authorization: await ta() };
+  const B = (await call('GET', '/api/ta-attendance', {}, auth)).body.rooms[1];
+  assert.deepEqual([B.counts.total, B.counts.guests, B.counts.present, B.counts.notChecked, B.counts.homeChecked], [2, 1, 1, 2, 0]);
+  const g = B.students.find((x: any) => x.name === 'Anan Srisuk');
+  assert.deepEqual([g.guestOf, g.seat, g.status], ['IT (SEC 1)', 9, 'Present']);
+  const A = (await call('GET', '/api/ta-attendance', {}, auth)).body.rooms[0];
+  assert.equal(A.students.find((x: any) => x.name === 'Anan Srisuk').status, 'Not Checked', 'home section is unchanged');
+  const ex = (await call('GET', '/api/ta-attendance-export', {}, auth)).body.rows;
+  const row = ex.find((x: any) => x.student_id === '65000004' && x.section === 'IT (SEC 2)');
+  assert.deepEqual([row.status, row.home_section, row.seat], ['Present', 'IT (SEC 1)', 9]);
+  assert.equal(ex.length, 11, '10 home rows + 1 guest row');
+  // TA ปรับสถานะแขกได้ และยกเลิกด้วย ticket ของตัวเอง
+  assert.equal((await call('POST', '/api/ta-attend', { room: 'B', studentId: '65000004', status: 'Late' }, auth)).status, 200);
+  assert.equal((await call('POST', '/api/attend-cancel', { room: 'B', ref: anan.ref, ticket: r.body.ticket })).status, 404, 'ticket is dropped after TA edits the status');
 });

@@ -30,3 +30,5 @@
 .queue-confirm.assign{flex-direction:column;align-items:stretch;gap:10px}
 .queue-ta-grid.att-grid{grid-template-columns:minmax(0,1fr) 540px}
 @media(max-width:1560px){.queue-ta-grid.att-grid{grid-template-columns:1fr}.queue-ta-grid.att-grid>.queue-panel{order:-1}}
+.name-divider{padding:8px 12px;background:#f3f5f8;border-bottom:1px solid #eceef1;font:600 11px 'DM Sans',sans-serif;color:#616b77;letter-spacing:.02em;text-transform:uppercase}
+.name-divider small{text-transform:none;letter-spacing:0;font-weight:400;color:#8a929e}
