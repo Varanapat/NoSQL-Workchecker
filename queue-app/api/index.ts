@@ -6,7 +6,8 @@
 //   QUEUE_SHEET_URL    ลิงก์ Google Sheet รายชื่อ (รหัส, ชื่อ, กลุ่ม A/B/C) -- "ทุกคนที่มีลิงก์ดูได้" หรือ publish เป็น CSV
 //   TA_USERS           บัญชี TA: user:password:ชื่อ,user2:password2:ชื่อ2
 //   AUTH_SECRET        สตริงสุ่มยาว ๆ ใช้เซ็น token ของ TA และสร้างรหัสอ้างอิงนักศึกษา
-//   CLASS_CODE         (ไม่บังคับ) รหัสห้อง ถ้าตั้ง นักศึกษาต้องกรอกก่อนค้นหาชื่อ/เรียก TA
+//   CLASS_CODE         (ไม่บังคับ) รหัสห้อง ถ้าตั้ง นักศึกษาต้องกรอกก่อนค้นหาชื่อ/เรียก TA/เช็คชื่อ
+//   LATE_AFTER         (ไม่บังคับ) เวลาที่เช็คชื่อหลังจากนี้นับว่า "มาสาย" (เวลาไทย) เช่น 13:30 หรือแยกตามกลุ่ม A=13:30,B=13:30,C=09:30
 //   KV_REST_API_URL / KV_REST_API_TOKEN (หรือ UPSTASH_REDIS_REST_URL / UPSTASH_REDIS_REST_TOKEN)
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -211,6 +212,32 @@ const qKey = (room: RoomId) => `wc:q:${room}`;
 const WHO = 'wc:who';
 const dayKey = (ms: number) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Bangkok' }).format(ms); // YYYY-MM-DD ตามเวลาไทย
 
+// ---- เช็คชื่อ: ข้อมูลต่อ "วัน + กลุ่ม" ----
+//   wc:att:{วัน}:{กลุ่ม}   hash  รหัสนักศึกษา -> AttRec (JSON)
+//   wc:atts:{วัน}:{กลุ่ม}  hash  เลขที่นั่ง -> รหัสนักศึกษา   (ใช้ HSETNX กันที่นั่งซ้ำ; field "~closed" = ปิดรับเช็คชื่อ)
+//   wc:attdays            hash  วันที่ที่มีข้อมูล (ไว้ส่งออก CSV)
+export type AttStatus = 'Present' | 'Late' | 'Absent';
+interface AttRec { studentId: string; name: string; room: RoomId; seat: number | null; status: AttStatus; at: string; by: string; ticket?: string }
+const recKey = (d: string, room: RoomId) => `wc:att:${d}:${room}`;
+const seatKey = (d: string, room: RoomId) => `wc:atts:${d}:${room}`;
+const DAYS = 'wc:attdays';
+const isDate = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
+const bkkMinutes = (ms: number) => { const p = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Bangkok', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(ms); const g = (t: string) => Number(p.find((x) => x.type === t)?.value ?? 0); return g('hour') * 60 + g('minute'); };
+/** LATE_AFTER = "13:30" (ทุกกลุ่ม) หรือ "A=13:30,B=13:30,C=09:30" -> นาทีของวัน หรือ null (ไม่นับสาย) */
+export function lateAfter(spec: string | undefined, room: RoomId): number | null {
+  let general: number | null = null;
+  for (const part of (spec ?? '').split(',').map((x) => x.trim()).filter(Boolean)) {
+    const m = /^(?:([A-Za-z])\s*=\s*)?(\d{1,2}):(\d{2})$/.exec(part);
+    if (!m) continue;
+    const min = Number(m[2]) * 60 + Number(m[3]);
+    if (!m[1]) general = min; else if (m[1].toUpperCase() === room) return min;
+  }
+  return general;
+}
+const bkkStamp = (iso: string) => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Bangkok', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).format(Date.parse(iso)); // YYYY-MM-DD HH:mm:ss เวลาไทย
+const hhmm = (min: number | null) => (min == null ? null : `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`);
+const parseRec = (v: string | null | undefined): AttRec | null => { try { return v ? (JSON.parse(v) as AttRec) : null; } catch { return null; } };
+
 export function createApp(deps: Deps) {
   const { store, env } = deps;
   const now = () => (deps.now ? deps.now() : Date.now());
@@ -387,6 +414,161 @@ export function createApp(deps: Deps) {
     return { status: 200, body: { cleared } };
   }
 
+  // ---------------- เช็คชื่อ (นักศึกษา) ----------------
+  async function readAtt(d: string, room: RoomId) {
+    const [recs, seats] = await store.hgetallMany([recKey(d, room), seatKey(d, room)]);
+    return attParts(recs, seats);
+  }
+  function attParts(recs: Record<string, string> | undefined, seats: Record<string, string> | undefined) {
+    const byId = new Map<string, AttRec>();
+    for (const [id, v] of Object.entries(recs ?? {})) { const r = parseRec(v); if (r) byId.set(id, r); }
+    const closed = (seats ?? {})['~closed'] === '1';
+    const bySeat = new Map<number, string>();
+    for (const [f, v] of Object.entries(seats ?? {})) if (!f.startsWith('~')) bySeat.set(Number(f), v);
+    return { byId, bySeat, closed };
+  }
+  const seatStatus = (att: ReturnType<typeof attParts>, seat: number) => { const r = att.byId.get(att.bySeat.get(seat) ?? ''); return r && r.seat === seat && r.status !== 'Absent' ? (r.status === 'Late' ? 'late' : 'present') : 'free'; };
+  /** จองที่นั่ง (atomic): ถ้ามีข้อมูลค้างจากรายการที่ถูกลบไปแล้ว ให้ทับได้ */
+  async function claimSeat(d: string, room: RoomId, seat: number, studentId: string) {
+    if (await store.hsetnx(seatKey(d, room), String(seat), studentId)) return;
+    const holder = await store.hget(seatKey(d, room), String(seat));
+    const rec = holder ? parseRec(await store.hget(recKey(d, room), holder)) : null;
+    if (holder && holder !== studentId && rec && rec.seat === seat) throw bad(409, `Seat ${seat} is already taken`);
+    await store.hset(seatKey(d, room), String(seat), studentId);
+  }
+  const lateNow = (room: RoomId) => { const m = lateAfter(env.LATE_AFTER, room); return m != null && bkkMinutes(now()) > m; };
+
+  async function attendState(room: RoomId): Promise<Res> {
+    const d = dayKey(now());
+    const [att, roster] = await Promise.all([readAtt(d, room), deps.roster()]);
+    const seats = allSeats(room).map((s) => ({ seat: s.seat, type: s.type, status: seatStatus(att, s.seat) }));
+    const total = [...roster.students.values()].filter((x) => x.room === room).length;
+    return { status: 200, headers: { 'cache-control': 'public, s-maxage=3, stale-while-revalidate=6' },
+      body: { ...roomInfo(room), date: d, closed: att.closed, seats, checkedIn: seats.filter((x) => x.status !== 'free').length, total } };
+  }
+
+  /** รายชื่อของกลุ่มนั้น "ตามลำดับในชีท" (ไม่มีรหัสนักศึกษา) พร้อมบอกว่าใครเช็คชื่อแล้ว */
+  async function attendNames(r: Req) {
+    needCode(r);
+    const room = parseRoomParam(r.query.get('room'));
+    if (!allow(`names:${r.ip}`, 60, 60_000, now())) throw bad(429, 'Too many requests. Wait a moment.');
+    const [att, roster] = await Promise.all([readAtt(dayKey(now()), room), deps.roster()]);
+    const list = [...roster.students.values()].filter((s) => s.room === room && s.name);
+    const dupes = new Map<string, number>();
+    for (const s of list) dupes.set(s.name, (dupes.get(s.name) ?? 0) + 1);
+    return { status: 200, body: { names: list.map((s) => { const rec = att.byId.get(s.id); return { ref: refOf(s.id), name: s.name, done: !!rec && rec.status !== 'Absent', ...(dupes.get(s.name)! > 1 ? { hint: `ID ends ${s.id.slice(-3)}` } : {}) }; }) } };
+  }
+
+  async function attend(r: Req) {
+    needCode(r);
+    const room = parseRoomParam(r.body?.room), seat = r.body?.seat, ref = String(r.body?.ref ?? '');
+    if (!isSeat(room, seat)) throw bad(400, 'Invalid seat');
+    if (!allow(`att:${r.ip}`, 60, 60_000, now())) throw bad(429, 'Too many requests. Wait a moment and try again.');
+    const d = dayKey(now());
+    if ((await store.hget(seatKey(d, room), '~closed')) === '1') throw bad(403, 'Check-in is closed for this class. Ask a TA.');
+    const { students } = await deps.roster();
+    if (!students.size) throw bad(503, "The class list isn't available right now. Ask a TA.");
+    const student = [...students.values()].find((s) => s.room === room && sameText(refOf(s.id), ref));
+    if (!student) throw bad(404, "We couldn't find that name in this class. Pick another class above, or ask a TA.");
+    if (!allow(`att-id:${student.id}`, 6, 60_000, now())) throw bad(429, 'Too many requests. Wait a moment and try again.');
+    const rec: AttRec = { studentId: student.id, name: student.name, room, seat, status: lateNow(room) ? 'Late' : 'Present', at: new Date(now()).toISOString(), by: 'self', ticket: randomBytes(12).toString('base64url') };
+    await claimSeat(d, room, seat, student.id);
+    if (!(await store.hsetnx(recKey(d, room), student.id, JSON.stringify(rec)))) {
+      const old = parseRec(await store.hget(recKey(d, room), student.id));
+      if (old && old.status === 'Absent' && old.seat == null) await store.hset(recKey(d, room), student.id, JSON.stringify(rec)); // TA เคยทำเครื่องหมายขาดไว้ แต่เพิ่งมาถึง
+      else { await store.hdel(seatKey(d, room), String(seat)); throw bad(409, `${student.name} has already checked in${old?.seat ? ` (seat ${old.seat})` : ''}.`, { already: true }); }
+    }
+    await store.hset(DAYS, d, '1');
+    return { status: 201, body: { seat, name: student.name, status: rec.status, at: rec.at, ticket: rec.ticket } };
+  }
+
+  /** นักศึกษายกเลิก/เปลี่ยนที่นั่งของตัวเอง ต้องมี ticket ที่ได้ตอนเช็คชื่อ */
+  async function attendCancel(r: Req) {
+    const room = parseRoomParam(r.body?.room), ref = String(r.body?.ref ?? ''), ticket = String(r.body?.ticket ?? '');
+    const d = dayKey(now());
+    const { students } = await deps.roster();
+    const student = [...students.values()].find((s) => s.room === room && sameText(refOf(s.id), ref));
+    const rec = student ? parseRec(await store.hget(recKey(d, room), student.id)) : null;
+    if (!student || !rec || !rec.ticket || !ticket || !sameText(rec.ticket, ticket)) throw bad(404, 'No check-in found for you today');
+    await store.hdel(recKey(d, room), student.id);
+    if (rec.seat != null) await store.hdel(seatKey(d, room), String(rec.seat));
+    return { status: 200, body: { ok: true } };
+  }
+
+  // ---------------- เช็คชื่อ (TA) ----------------
+  async function taAttendance(r: Req) {
+    const d = isDate(r.query.get('date')) ? r.query.get('date')! : dayKey(now());
+    const roster = await deps.roster();
+    const hashes = await store.hgetallMany([...ROOM_IDS.flatMap((room) => [recKey(d, room), seatKey(d, room)]), DAYS]);
+    const days = Object.keys(hashes[ROOM_IDS.length * 2] ?? {});
+    const today = dayKey(now());
+    if (!days.includes(today)) days.push(today);
+    if (!days.includes(d)) days.push(d);
+    days.sort().reverse();
+    const rooms = ROOM_IDS.map((room, i) => {
+      const att = attParts(hashes[i * 2], hashes[i * 2 + 1]);
+      const students = [...roster.students.values()].filter((s) => s.room === room).map((s) => {
+        const rec = att.byId.get(s.id);
+        return { studentId: s.id, name: s.name, status: rec?.status ?? 'Not Checked', seat: rec?.seat ?? null, zone: rec?.seat ? seatInfo(room, rec.seat).zone : '', at: rec?.at ?? null, by: rec?.by ?? '' };
+      });
+      const count = (st: string) => students.filter((x) => x.status === st).length;
+      return {
+        room, layout: LAYOUTS[room], schedule: ROOM_SCHEDULE[room], closed: att.closed, lateAfter: hhmm(lateAfter(env.LATE_AFTER, room)),
+        counts: { present: count('Present'), late: count('Late'), absent: count('Absent'), notChecked: count('Not Checked'), total: students.length },
+        seats: allSeats(room).map((s) => { const rec = att.byId.get(att.bySeat.get(s.seat) ?? ''); const on = rec && rec.seat === s.seat && rec.status !== 'Absent' ? rec : null; return { seat: s.seat, type: s.type, zone: s.zone, status: on ? (on.status === 'Late' ? 'late' : 'present') : 'free', studentId: on?.studentId ?? '', name: on?.name ?? '' }; }),
+        students,
+      };
+    });
+    return { status: 200, body: { date: d, today, days, sheet: { source: roster.source, updatedAt: roster.updatedAt, error: roster.error, warnings: roster.warnings, students: roster.students.size }, store: store.kind, rooms } };
+  }
+
+  async function taAttend(r: Req, ta: string) {
+    const d = isDate(r.body?.date) ? r.body.date : dayKey(now());
+    const room = parseRoomParam(r.body?.room), studentId = String(r.body?.studentId ?? '').trim(), status = r.body?.status;
+    if (!['Present', 'Late', 'Absent', 'Not Checked'].includes(status)) throw bad(400, 'Invalid status');
+    const s = (await deps.roster()).students.get(studentId);
+    if (!s) throw bad(404, `Student ID ${studentId} is not in the roster sheet`);
+    const old = parseRec(await store.hget(recKey(d, room), studentId));
+    const seat: number | null = status === 'Present' || status === 'Late' ? (r.body?.seat ?? old?.seat ?? null) : null;
+    if (seat !== null && !isSeat(room, seat)) throw bad(400, 'Invalid seat');
+    if (seat !== null && seat !== old?.seat) await claimSeat(d, room, seat, studentId); // จองที่ใหม่ก่อนคืนที่เก่า ถ้าที่ใหม่ไม่ว่างจะไม่เปลี่ยนอะไรเลย
+    if (old?.seat != null && old.seat !== seat) await store.hdel(seatKey(d, room), String(old.seat));
+    if (status === 'Not Checked') await store.hdel(recKey(d, room), studentId);
+    else {
+      const rec: AttRec = { studentId, name: s.name, room, seat, status, at: old?.at ?? new Date(now()).toISOString(), by: ta, ...(old?.ticket && seat !== null && status === old.status ? { ticket: old.ticket } : {}) };
+      await store.hset(recKey(d, room), studentId, JSON.stringify(rec));
+      await store.hset(DAYS, d, '1');
+    }
+    return { status: 200, body: { ok: true } };
+  }
+
+  async function taAttendOpen(r: Req) {
+    const d = dayKey(now()), room = parseRoomParam(r.body?.room);
+    if (r.body?.closed) await store.hset(seatKey(d, room), '~closed', '1'); else await store.hdel(seatKey(d, room), '~closed');
+    return { status: 200, body: { ok: true } };
+  }
+
+  /** ทุกวันที่มีข้อมูล x นักศึกษาทุกคนในกลุ่มนั้น (คนที่ไม่มีบันทึก = Not Checked) */
+  async function taAttendanceExport() {
+    const roster = await deps.roster();
+    const [dayHash] = await store.hgetallMany([DAYS]);
+    const days = Object.keys(dayHash ?? {}).sort();
+    const rows: Record<string, unknown>[] = [];
+    for (const d of days) {
+      const hashes = await store.hgetallMany(ROOM_IDS.map((room) => recKey(d, room)));
+      ROOM_IDS.forEach((room, i) => {
+        const byId = new Map<string, AttRec>();
+        for (const [id, v] of Object.entries(hashes[i] ?? {})) { const rec = parseRec(v); if (rec) byId.set(id, rec); }
+        for (const s of roster.students.values()) {
+          if (s.room !== room) continue;
+          const rec = byId.get(s.id);
+          rows.push({ date: d, section: ROOM_SCHEDULE[room].name, student_id: s.id, name: s.name, status: rec?.status ?? 'Not Checked', seat: rec?.seat ?? '', checked_by: rec ? (rec.by === 'self' ? 'self check-in' : rec.by) : '', checked_at: rec ? bkkStamp(rec.at) : '' });
+        }
+      });
+    }
+    return { status: 200, body: { rows } };
+  }
+
   // ---------------- เส้นทาง ----------------
   async function route(r: Req): Promise<Res> {
     const p = r.path.replace(/\/+$/, '') || '/';
@@ -397,6 +579,10 @@ export function createApp(deps: Deps) {
     if (is('GET', '/api/search')) return search(r);
     if (is('POST', '/api/call')) return call(r);
     if (is('POST', '/api/cancel')) return cancel(r);
+    if (is('GET', '/api/attend-state')) return attendState(parseRoomParam(r.query.get('room')));
+    if (is('GET', '/api/attend-names')) return attendNames(r);
+    if (is('POST', '/api/attend')) return attend(r);
+    if (is('POST', '/api/attend-cancel')) return attendCancel(r);
     if (is('POST', '/api/ta-login')) return login(r);
     if (p.startsWith('/api/ta-')) {
       const ta = requireTa(r);
@@ -405,6 +591,10 @@ export function createApp(deps: Deps) {
       if (is('POST', '/api/ta-call')) return taCall(r);
       if (is('POST', '/api/ta-entry')) return taEntry(r, ta);
       if (is('POST', '/api/ta-clear')) return taClear(r);
+      if (is('GET', '/api/ta-attendance')) return taAttendance(r);
+      if (is('POST', '/api/ta-attend')) return taAttend(r, ta);
+      if (is('POST', '/api/ta-attend-open')) return taAttendOpen(r);
+      if (is('GET', '/api/ta-attendance-export')) return taAttendanceExport();
     }
     throw bad(404, 'Not found');
   }

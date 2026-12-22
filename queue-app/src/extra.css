@@ -9,3 +9,24 @@
 .side-note{font-size:9px;color:var(--muted);line-height:1.5;padding:2px 2px 10px}
 /* กล่องยืนยันลอยอยู่ล่างจอ: ผังห้องยาว นักศึกษาบนมือถือจะได้เห็นทันทีที่แตะที่นั่ง */
 .queue-confirm{position:sticky;bottom:12px;z-index:5;box-shadow:0 8px 30px #17223b26}
+
+/* ===== เช็คชื่อ (attendance) ===== */
+.queue-seat.present{background:#8fd3a8;border-color:#2f9e5c;color:#0e3d22}
+.queue-seat.late{background:#f3a77d;border-color:#d9692f;color:#4d1e05}
+.queue-legend i.present{background:#8fd3a8;border-color:#2f9e5c}
+.queue-legend i.late{background:#f3a77d;border-color:#d9692f}
+.queue-status.present{background:var(--green-bg);border-color:#bfe3cc;color:#22764a}
+.queue-status.late{background:var(--amber-bg);border-color:#f0d7a6;color:var(--amber)}
+.name-list{display:flex;flex-direction:column;max-height:300px;overflow:auto;border:1px solid var(--line);border-radius:8px;background:#fff}
+.name-list button{display:flex;align-items:center;gap:10px;text-align:left;padding:9px 12px;border:0;border-bottom:1px solid #eceef1;background:#fff;font:500 13px 'DM Sans',sans-serif;color:#303741;cursor:pointer}
+.name-list button:last-child{border-bottom:0}
+.name-list button:hover:not(:disabled){background:#f5f8ff}
+.name-list button:disabled{color:#a1a8b2;cursor:default;background:#fafbfc}
+.name-list .no{width:26px;flex:none;font-size:11px;color:#a1a8b2;font-variant-numeric:tabular-nums}
+.name-list .done{margin-left:auto;font-size:11px;color:#22764a;background:var(--green-bg);border-radius:6px;padding:1px 7px;white-space:nowrap}
+.name-list small{color:#8a929e}
+.att-status{height:30px;padding:0 24px 0 8px;border:1px solid #e1e5e9;background:#fff;border-radius:5px;color:#5c6672;font-size:11px}
+.att-banner{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+.queue-confirm.assign{flex-direction:column;align-items:stretch;gap:10px}
+.queue-ta-grid.att-grid{grid-template-columns:minmax(0,1fr) 540px}
+@media(max-width:1560px){.queue-ta-grid.att-grid{grid-template-columns:1fr}.queue-ta-grid.att-grid>.queue-panel{order:-1}}

@@ -116,7 +116,7 @@ test('the same flow works through the Upstash REST client', async () => {
     res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(out));
   });
   await new Promise<void>((r) => server.listen(0, r));
-  try { await flow(new UpstashStore(`http://localhost:${(server.address() as any).port}/`, 'tok')); }
+  try { const up = new UpstashStore(`http://localhost:${(server.address() as any).port}/`, 'tok'); await flow(up); await attendanceFlow(up); }
   finally { server.close(); }
   assert.deepEqual([...seen].sort(), ['HDEL', 'HGET', 'HGETALL', 'HINCRBY', 'HSET', 'HSETNX', 'INCR']);
 });
@@ -132,4 +132,91 @@ test('roster parsing accepts Thai headers and section names', () => {
   const r = buildRoster(parseCsv('รหัสนักศึกษา,ชื่อ-สกุล,กลุ่ม\n66000001,สมชาย ใจดี,พ.เช้า\n66000002,สมหญิง รักเรียน,อ.บ่าย\n66000003,ไม่มีกลุ่ม,\n'));
   assert.equal(r.students.get('66000001')?.room, 'C'); assert.equal(r.students.get('66000002')?.room, 'A'); assert.equal(r.students.get('66000003')?.room, null);
   assert.ok(r.warnings.some((w) => /no valid group/.test(w)));
+});
+
+async function attendanceFlow(store: Store) {
+  const { call, ta } = make(store);
+  const get = async (room: string) => (await call('GET', `/api/attend-names?room=${room}`)).body.names as { ref: string; name: string; done: boolean; hint?: string }[];
+  // รายชื่อตามลำดับในชีท ไม่มีรหัสนักศึกษา
+  const namesA = await get('A');
+  assert.deepEqual(namesA.map((n) => n.name), ['Anchalee Srisuk', 'Boonmee Chaiyo', 'Chanida Wong', 'Anan Srisuk']);
+  assert.equal(JSON.stringify(namesA).includes('6500000'), false);
+  assert.deepEqual((await get('C')).map((n) => n.hint ?? ''), ['', '', 'ID ends 009', 'ID ends 010']);
+  const st0 = (await call('GET', '/api/attend-state?room=A')).body;
+  assert.deepEqual([st0.seats.length, st0.checkedIn, st0.total, st0.closed], [90, 0, 4, false]);
+
+  // เช็คชื่อ
+  const boonmee = namesA[1], chanida = namesA[2];
+  const r1 = await call('POST', '/api/attend', { room: 'A', seat: 5, ref: boonmee.ref });
+  assert.equal(r1.status, 201); assert.equal(r1.body.status, 'Present'); assert.ok(r1.body.ticket);
+  assert.equal((await call('POST', '/api/attend', { room: 'A', seat: 5, ref: chanida.ref })).status, 409, 'seat taken');
+  const again = await call('POST', '/api/attend', { room: 'A', seat: 6, ref: boonmee.ref });
+  assert.equal(again.status, 409); assert.equal(again.body.already, true);
+  assert.equal((await call('POST', '/api/attend', { room: 'B', seat: 6, ref: chanida.ref })).status, 404, 'not in that class');
+  assert.equal((await call('POST', '/api/attend', { room: 'A', seat: 0, ref: chanida.ref })).status, 400);
+  // ที่นั่งที่ล้มเหลวต้องไม่ค้าง
+  assert.equal((await call('POST', '/api/attend', { room: 'A', seat: 6, ref: chanida.ref })).status, 201);
+  const st1 = (await call('GET', '/api/attend-state?room=A')).body;
+  assert.equal(st1.checkedIn, 2); assert.equal(st1.seats[4].status, 'present');
+  assert.equal(JSON.stringify(st1).includes('Boonmee'), false, 'public map has no names');
+  assert.equal((await get('A')).filter((n) => n.done).length, 2);
+
+  // เปลี่ยนที่นั่ง = ยกเลิกด้วย ticket ของตัวเอง แล้วเช็คใหม่
+  assert.equal((await call('POST', '/api/attend-cancel', { room: 'A', ref: boonmee.ref, ticket: 'nope' })).status, 404);
+  assert.equal((await call('POST', '/api/attend-cancel', { room: 'A', ref: boonmee.ref, ticket: r1.body.ticket })).status, 200);
+  assert.equal((await call('POST', '/api/attend', { room: 'A', seat: 7, ref: boonmee.ref })).status, 201);
+  assert.equal((await call('GET', '/api/attend-state?room=A')).body.seats[4].status, 'free');
+
+  // TA
+  assert.equal((await call('GET', '/api/ta-attendance')).status, 401);
+  const auth = { authorization: await ta() };
+  const t = (await call('GET', '/api/ta-attendance', {}, auth)).body;
+  assert.equal(t.date, '2026-12-22'); assert.ok(t.days.includes('2026-12-22'));
+  const A = t.rooms[0];
+  assert.deepEqual(A.counts, { present: 2, late: 0, absent: 0, notChecked: 2, total: 4 });
+  assert.deepEqual(A.students.map((x: any) => [x.name, x.status, x.seat]), [['Anchalee Srisuk', 'Not Checked', null], ['Boonmee Chaiyo', 'Present', 7], ['Chanida Wong', 'Present', 6], ['Anan Srisuk', 'Not Checked', null]]);
+  assert.equal(A.students[1].by, 'self');
+  // TA ปรับสถานะ/ที่นั่ง
+  assert.equal((await call('POST', '/api/ta-attend', { room: 'A', studentId: '65000002', status: 'Late' }, auth)).status, 200);
+  assert.equal((await call('POST', '/api/ta-attend', { room: 'A', studentId: '65000001', status: 'Present', seat: 6 }, auth)).status, 409, 'seat taken by another');
+  assert.equal((await call('POST', '/api/ta-attend', { room: 'A', studentId: '65000001', status: 'Present', seat: 8 }, auth)).status, 200);
+  assert.equal((await call('POST', '/api/ta-attend', { room: 'A', studentId: '65000003', status: 'Absent' }, auth)).status, 200);
+  assert.equal((await call('POST', '/api/ta-attend', { room: 'A', studentId: '65000003', status: 'Bogus' }, auth)).status, 400);
+  assert.equal((await call('POST', '/api/ta-attend', { room: 'A', studentId: '99999999', status: 'Late' }, auth)).status, 404);
+  const t2 = (await call('GET', '/api/ta-attendance', {}, auth)).body.rooms[0];
+  assert.deepEqual(t2.counts, { present: 1, late: 1, absent: 1, notChecked: 1, total: 4 });
+  assert.equal(t2.seats[5].status, 'free', 'absent frees the seat'); assert.equal(t2.seats[7].status, 'present'); assert.equal(t2.seats[6].status, 'late');
+  // ที่ถูกทำเครื่องหมายขาด แต่มาถึงแล้วเช็คชื่อเอง -> ได้
+  assert.equal((await call('POST', '/api/attend', { room: 'A', seat: 6, ref: chanida.ref })).status, 201);
+  assert.equal((await call('GET', '/api/ta-attendance', {}, auth)).body.rooms[0].students[2].status, 'Present');
+  // ปิด/เปิดรับเช็คชื่อ
+  assert.equal((await call('POST', '/api/ta-attend-open', { room: 'A', closed: true }, auth)).status, 200);
+  const closed = await call('POST', '/api/attend', { room: 'A', seat: 20, ref: namesA[3].ref });
+  assert.equal(closed.status, 403); assert.match(closed.body.error, /closed/);
+  assert.equal((await call('GET', '/api/attend-state?room=A')).body.closed, true);
+  assert.equal((await call('POST', '/api/ta-attend-open', { room: 'A', closed: false }, auth)).status, 200);
+  assert.equal((await call('POST', '/api/attend', { room: 'A', seat: 20, ref: namesA[3].ref })).status, 201);
+  // ลบการเช็คชื่อ
+  assert.equal((await call('POST', '/api/ta-attend', { room: 'A', studentId: '65000004', status: 'Not Checked' }, auth)).status, 200);
+  assert.equal((await call('GET', '/api/attend-state?room=A')).body.seats[19].status, 'free');
+
+  // ส่งออก: ทุกคนในกลุ่มของวันที่มีข้อมูล
+  const ex = (await call('GET', '/api/ta-attendance-export', {}, auth)).body.rows;
+  assert.equal(ex.length, 10); assert.deepEqual(Object.keys(ex[0]), ['date', 'section', 'student_id', 'name', 'status', 'seat', 'checked_by', 'checked_at']);
+  assert.equal(ex.find((x: any) => x.student_id === '65000002').status, 'Late');
+  assert.equal(ex.find((x: any) => x.student_id === '65000005').status, 'Not Checked');
+  // วันอื่น
+  assert.equal((await call('GET', '/api/ta-attendance?date=2026-12-15', {}, auth)).body.rooms[0].counts.present, 0);
+}
+
+test('attendance check-in flow (in-memory store)', async () => { await attendanceFlow(new MemoryStore()); });
+
+test('late status follows LATE_AFTER (Bangkok time) and class code applies to names', async () => {
+  const { call } = make(new MemoryStore(), { ...env, LATE_AFTER: 'A=14:00,C=09:30', CLASS_CODE: 'abc' } as NodeJS.ProcessEnv);
+  const h = { 'x-class-code': 'abc' };
+  assert.equal((await call('GET', '/api/attend-names?room=A')).status, 403);
+  const a = (await call('GET', '/api/attend-names?room=A', {}, h)).body.names[0].ref;
+  const b = (await call('GET', '/api/attend-names?room=B', {}, h)).body.names[0].ref;
+  assert.equal((await call('POST', '/api/attend', { room: 'A', seat: 1, ref: a }, h)).body.status, 'Late', '15:00 is after 14:00');
+  assert.equal((await call('POST', '/api/attend', { room: 'B', seat: 1, ref: b }, h)).body.status, 'Present', 'no rule for B');
 });

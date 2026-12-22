@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
 import { api, getToken, savedUser, setSession, setUnauthorizedHandler } from './api';
 import { Icon } from './components';
+import { StudentCheckin } from './StudentCheckin';
 import { StudentQueue } from './StudentQueue';
+import { TaAttendancePage } from './TaAttendance';
 import { TaLogin } from './TaLogin';
 import { TaQueuePage } from './TaQueue';
 
@@ -26,8 +28,10 @@ export default function App() {
   const logout = () => { setSession(null); setToken(null); setUser(null); go('/ta'); };
   const label = health === 'down' ? 'Queue unreachable' : health === null ? 'Connecting…' : 'Queue online';
 
-  const content = role === 'student' ? <StudentQueue/>
-    : !token ? <TaLogin onLogin={u => { setToken(getToken()); setUser(u); }}/> : <TaQueuePage onNotice={setNotice}/>;
+  const page = hash.startsWith('/ta/attendance') ? 'ta-attendance' : role === 'ta' ? 'ta-queue' : hash.startsWith('/checkin') ? 'checkin' : 'queue';
+  const content = role === 'student' ? (page === 'checkin' ? <StudentCheckin/> : <StudentQueue/>)
+    : !token ? <TaLogin onLogin={u => { setToken(getToken()); setUser(u); }}/> : page === 'ta-attendance' ? <TaAttendancePage onNotice={setNotice}/> : <TaQueuePage onNotice={setNotice}/>;
+  const crumb = { checkin: 'Check in', queue: 'Call a TA', 'ta-queue': 'Check queue', 'ta-attendance': 'Attendance' }[page];
   const name = role === 'ta' ? user?.name || 'TA' : 'Student';
 
   return <div className="app-shell">
@@ -36,17 +40,19 @@ export default function App() {
       <div className="brand"><span className="brand-mark"><Icon name="code" size={18}/></span><span>graphwork<small>COURSE WORKSPACE</small></span><button className="mobile-close icon-button" onClick={() => setMobileNav(false)} aria-label="Close navigation"><Icon name="close"/></button></div>
       <div className="course-switcher"><span className="course-avatar">N</span><span><strong>NoSQL Systems</strong><small>Fall · 2026</small></span></div>
       <nav className="side-nav" aria-label="Primary navigation">
-        <button className={`nav-item ${role === 'student' ? 'active' : ''}`} onClick={() => go('/')}><Icon name="clipboard"/>Call a TA</button>
-        <button className={`nav-item ${role === 'ta' ? 'active' : ''}`} onClick={() => go('/ta')}><Icon name="users"/>{token ? 'Check queue (TA)' : 'TA sign-in'}</button>
+        <button className={`nav-item ${page === 'checkin' ? 'active' : ''}`} onClick={() => go('/checkin')}><Icon name="check"/>Check in</button>
+        <button className={`nav-item ${page === 'queue' ? 'active' : ''}`} onClick={() => go('/')}><Icon name="clipboard"/>Call a TA</button>
+        <button className={`nav-item ${page === 'ta-queue' ? 'active' : ''}`} onClick={() => go('/ta')}><Icon name="users"/>{token ? 'Check queue (TA)' : 'TA sign-in'}</button>
+        {token && <button className={`nav-item ${page === 'ta-attendance' ? 'active' : ''}`} onClick={() => go('/ta/attendance')}><Icon name="calendar"/>Attendance (TA)</button>}
       </nav>
       <div className="sidebar-bottom">
-        <p className="side-note">No sign-in for students. Choose your seat and your name to call a TA.</p>
+        <p className="side-note">No sign-in for students. Choose your seat and your name to check in or call a TA.</p>
         <div className="sidebar-user"><span className="avatar">{name.slice(0, 1)}</span><span><strong>{name}</strong><small>{role === 'ta' ? 'Teaching assistant' : 'Student'}</small></span>
           {role === 'ta' && token && <button className="icon-button" aria-label="Sign out" title="Sign out" onClick={logout}><Icon name="more" size={17}/></button>}</div>
       </div>
     </aside>
     <main className="app-main">
-      <header className="topbar"><div className="topbar-left"><button className="menu-toggle icon-button" onClick={() => setMobileNav(true)} aria-label="Open navigation"><Icon name="menu"/></button><div className="breadcrumb"><span>NoSQL Systems</span><b>/</b><strong>{role === 'ta' ? 'Check queue' : 'Call a TA'}</strong></div></div>
+      <header className="topbar"><div className="topbar-left"><button className="menu-toggle icon-button" onClick={() => setMobileNav(true)} aria-label="Open navigation"><Icon name="menu"/></button><div className="breadcrumb"><span>NoSQL Systems</span><b>/</b><strong>{crumb}</strong></div></div>
         <div className="topbar-right"><span className="prototype-tag"><i style={health === 'down' ? { background: '#c84b4b' } : undefined}/> {label}</span></div></header>
       <div className="page-content">{notice && <div className="api-banner" role="alert"><span>{notice}</span><button onClick={() => setNotice('')}>Dismiss</button></div>}{content}</div>
       <footer className="app-footer"><span>Graphwork · NoSQL Database Systems</span><span>{label}</span></footer>
