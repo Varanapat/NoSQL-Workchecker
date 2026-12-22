@@ -286,3 +286,12 @@ test('roster dropdown still honours CLASS_CODE if one is set', async () => {
   assert.equal((await call('GET', '/api/roster?room=308')).status, 403);
   assert.equal((await call('GET', '/api/roster?room=308', {}, { 'x-class-code': 'abc' })).status, 200);
 });
+
+test('a student with an empty name in the sheet is listed without exposing the student ID', async () => {
+  const r2 = buildRoster(parseCsv('student_id,name,group\n67000001,,IT SEC 1\n67000002,,IT SEC 1\n67000003,Real Name,IT SEC 1\n'));
+  const app = createApp({ store: new MemoryStore(), roster: async () => ({ ...r2, source: 'url', updatedAt: 't', error: null }), env, now: () => clock });
+  const res = await app({ method: 'GET', path: '/api/roster', query: new URL('http://x/?room=308').searchParams, headers: {}, body: {}, ip: '9.9.9.9' } as Req);
+  const people = (res.body as any).people as { name: string; tag: string | null }[];
+  assert.equal(JSON.stringify(people).includes('6700000'), false);
+  assert.deepEqual(people.map((x) => [x.name, x.tag]), [['Name missing in the sheet', '001'], ['Name missing in the sheet', '002'], ['Real Name', null]]);
+});

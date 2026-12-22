@@ -7,15 +7,19 @@ import { TaAttendancePage } from './TaAttendance';
 import { TaLogin } from './TaLogin';
 import { TaQueuePage } from './TaQueue';
 
-const useHash = () => {
-  const [h, setH] = useState(() => window.location.hash.slice(1) || '/');
-  useEffect(() => { const f = () => setH(window.location.hash.slice(1) || '/'); window.addEventListener('hashchange', f); return () => window.removeEventListener('hashchange', f); }, []);
-  return h;
+// ลิงก์แยกหน้า: /checkin (เช็คชื่อ)  /call (เรียก TA)  /ta (TA ล็อกอิน)  /ta/attendance (TA ดูเช็คชื่อ)
+// ลิงก์เก่าแบบ /#/checkin ยังใช้ได้ (แปลงเป็นลิงก์ปกติให้เอง)
+const legacy = () => { const h = window.location.hash; if (h.startsWith('#/')) window.history.replaceState(null, '', h.slice(1)); };
+const usePath = () => {
+  const read = () => { legacy(); return window.location.pathname.replace(/\/+$/, '') || '/'; };
+  const [p, setP] = useState(read);
+  useEffect(() => { const f = () => setP(read()); window.addEventListener('popstate', f); window.addEventListener('hashchange', f); return () => { window.removeEventListener('popstate', f); window.removeEventListener('hashchange', f); }; }, []);
+  return p;
 };
-const go = (p: string) => { window.location.hash = p; };
+const go = (p: string) => { window.history.pushState(null, '', p); window.dispatchEvent(new PopStateEvent('popstate')); };
 
 export default function App() {
-  const hash = useHash();
+  const hash = usePath();
   const role = hash.startsWith('/ta') ? 'ta' : 'student';
   const [token, setToken] = useState(getToken());
   const [user, setUser] = useState(savedUser());
@@ -40,8 +44,8 @@ export default function App() {
       <div className="brand"><span className="brand-mark"><Icon name="code" size={18}/></span><span>graphwork<small>COURSE WORKSPACE</small></span><button className="mobile-close icon-button" onClick={() => setMobileNav(false)} aria-label="Close navigation"><Icon name="close"/></button></div>
       <div className="course-switcher"><span className="course-avatar">N</span><span><strong>NoSQL Systems</strong><small>Fall · 2026</small></span></div>
       <nav className="side-nav" aria-label="Primary navigation">
-        <button className={`nav-item ${page === 'checkin' ? 'active' : ''}`} onClick={() => go('/checkin')}><Icon name="check"/>Check in</button>
-        <button className={`nav-item ${page === 'queue' ? 'active' : ''}`} onClick={() => go('/')}><Icon name="clipboard"/>Call a TA</button>
+        {role === 'student' && page === 'checkin' && <button className="nav-item active" onClick={() => go('/checkin')}><Icon name="check"/>Check in</button>}
+        {role === 'student' && page === 'queue' && <button className="nav-item active" onClick={() => go('/call')}><Icon name="clipboard"/>Call a TA</button>}
         {token && <button className={`nav-item ${page === 'ta-queue' ? 'active' : ''}`} onClick={() => go('/ta')}><Icon name="users"/>Check queue (TA)</button>}
         {token && <button className={`nav-item ${page === 'ta-attendance' ? 'active' : ''}`} onClick={() => go('/ta/attendance')}><Icon name="calendar"/>Attendance (TA)</button>}
       </nav>

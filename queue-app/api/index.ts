@@ -475,9 +475,10 @@ export function createApp(deps: Deps) {
     const exp = expectedSections(room, d);
     const rank = (s: Student) => (s.section && exp.includes(s.section) ? 0 : s.section ? 1 : 2);
     const list = [...roster.students.values()].map((s, i) => ({ s, i })).sort((a, b) => rank(a.s) - rank(b.s) || a.i - b.i).map((x) => x.s);
-    const dupes = new Map<string, number>(); for (const s of list) dupes.set(s.name, (dupes.get(s.name) ?? 0) + 1);
+    const shown = (s: Student) => s.name || 'Name missing in the sheet'; // ห้ามใช้รหัสนักศึกษาแทนชื่อ (รายชื่อนี้เปิดสาธารณะ)
+    const dupes = new Map<string, number>(); for (const s of list) dupes.set(shown(s), (dupes.get(shown(s)) ?? 0) + 1);
     // ไม่ส่งรหัสนักศึกษา: ชื่อซ้ำเท่านั้นที่ได้ท้ายรหัส 3 ตัวไว้แยกแยะ
-    return { status: 200, body: { people: list.map((s) => { const rec = att.byId.get(s.id); const home = rank(s) === 0; return { ref: refOf(s.id), name: s.name || s.id, tag: (dupes.get(s.name) ?? 0) > 1 ? s.id.slice(-3) : null, home, section: home || !s.section ? null : SECTIONS[s.section].name, done: !!rec && rec.status !== 'Absent' }; }) } };
+    return { status: 200, body: { people: list.map((s) => { const rec = att.byId.get(s.id); const home = rank(s) === 0; return { ref: refOf(s.id), name: shown(s), tag: (dupes.get(shown(s)) ?? 0) > 1 ? s.id.slice(-3) : null, home, section: home || !s.section ? null : SECTIONS[s.section].name, done: !!rec && rec.status !== 'Absent' }; }) } };
   }
 
   async function attend(r: Req) {
