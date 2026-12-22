@@ -2,8 +2,8 @@
 export type SeatStatus = 'free' | 'waiting' | 'checking';
 export type RoomId = '308' | '203';
 export interface SectionMeta { id: string; name: string; day: number; part: 'am' | 'pm'; label: string }
-export interface RoomInfo { room: RoomId; name: string; tag: string; sections: SectionMeta[] }
-export const roomTitle = (r: { name: string; tag: string }) => `${r.name} · ${r.tag}`;
+export interface RoomInfo { room: RoomId; name: string; sections: SectionMeta[] }
+export const roomTitle = (r: { name: string }) => r.name;
 export const slotOf = (x: { day: number; part: 'am' | 'pm' }) => x.day * 2 + (x.part === 'pm' ? 1 : 0);
 export const nowSlot = () => { const n = new Date(); return n.getDay() * 2 + (n.getHours() >= 12 ? 1 : 0); };
 /** ห้องนี้มีกลุ่มไหนกำลังสอนอยู่ตอนนี้ไหม */

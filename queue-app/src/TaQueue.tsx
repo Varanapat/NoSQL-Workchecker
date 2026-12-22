@@ -80,7 +80,7 @@ export function TaQueuePage({ onNotice }: { onNotice: (m: string) => void }) {
         <div className="queue-panel">
           <div className="queue-head"><Legend/><span className="inline-note">Tap a free seat to call for a student</span></div>
           {room && [room].map(r => <div key={r.room} className="queue-room-block">
-            <div className="queue-room-title">{roomTitle(r.info)}<span>{r.info.sections.map(x => `${x.name}: ${x.label}`).join(' · ')} · {r.layout.seatCount} seats · {r.layout.kind === 'pairs' ? 'double desks' : 'blocks of 3'}</span></div>
+            <div className="queue-room-title">{roomTitle(r.info)}<span>{r.layout.seatCount} seats · {r.layout.kind === 'pairs' ? 'double desks' : 'blocks of 3'}</span></div>
             <Room layout={r.layout} mine={callSeat?.room === r.room ? callSeat.seat : null}
               onPick={seat => { if (r.seats.find(x => x.seat === seat)?.status === 'free') { setCallSeat({ room: r.room, seat }); setCallId(''); } }}
               seats={r.seats.map(s => ({ seat: s.seat, type: s.type, status: s.status, title: `${roomTitle(r.info)} · seat ${s.seat} · ${s.zone}${s.studentId ? ` · ${s.name || 'No name'} (${s.studentId})` : ''}` }))}/>

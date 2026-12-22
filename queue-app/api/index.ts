@@ -26,7 +26,7 @@ const LAYOUTS: Record<RoomId, RoomLayout> = {
   '308': { room: '308', kind: 'blocks', groups: 3, perGroup: 3, rows: 10, seatCount: 90 },
   '203': { room: '203', kind: 'pairs', groups: 4, perGroup: 2, rows: 10, seatCount: 80 },
 };
-export const ROOM_INFO: Record<RoomId, { name: string; tag: string }> = { '308': { name: 'Room 308', tag: 'IT' }, '203': { name: 'Room 203', tag: 'DSBA' } };
+export const ROOM_INFO: Record<RoomId, { name: string }> = { '308': { name: 'Room 308' }, '203': { name: 'Room 203' } };
 export const SECTIONS: Record<SectionId, { name: string; day: number; part: 'am' | 'pm'; label: string; room: RoomId }> = {
   A: { name: 'IT (SEC 1)', day: 2, part: 'pm', label: 'Tuesday afternoon', room: '308' },
   B: { name: 'IT (SEC 2)', day: 3, part: 'pm', label: 'Wednesday afternoon', room: '308' },
@@ -284,7 +284,7 @@ export function createApp(deps: Deps) {
   async function dequeue(e: Entry) { await store.hdel(qKey(e.room), String(e.seat)); await store.hdel(WHO, e.studentId); }
 
   // ---------------- นักศึกษา ----------------
-  const roomInfo = (room: RoomId) => ({ room, name: ROOM_INFO[room].name, tag: ROOM_INFO[room].tag, sections: sectionsOf(room).map((x) => ({ id: x, name: SECTIONS[x].name, day: SECTIONS[x].day, part: SECTIONS[x].part, label: SECTIONS[x].label })), layout: LAYOUTS[room] });
+  const roomInfo = (room: RoomId) => ({ room, name: ROOM_INFO[room].name, sections: sectionsOf(room).map((x) => ({ id: x, name: SECTIONS[x].name, day: SECTIONS[x].day, part: SECTIONS[x].part, label: SECTIONS[x].label })), layout: LAYOUTS[room] });
   const parseRoomParam = (v: unknown): RoomId => { if (!isRoom(v)) throw bad(400, 'Choose a room'); return v; };
 
   async function state(room: RoomId): Promise<Res> {
@@ -303,22 +303,19 @@ export function createApp(deps: Deps) {
   const ID_RE = /^[A-Za-z0-9_-]{3,20}$/;
   const findById = (students: Map<string, Student>, id: string) => students.get(id) ?? [...students.values()].find((x) => x.id.toLowerCase() === id.toLowerCase());
 
-  /** รายการรหัสนักศึกษาให้เลือกจาก dropdown: คนของห้องนี้ตามตารางสอนวันนี้อยู่บนสุด (ลำดับตามชีท) ตามด้วยกลุ่มอื่น -- ไม่ส่งชื่อออกไปในรายการ */
+  /** รายการรหัสนักศึกษาให้เลือกจาก dropdown เรียงตามเลขรหัส -- ไม่ส่งชื่อ/กลุ่มออกไปในรายการ */
   async function rosterList(r: Req) {
     needCode(r);
-    const room = parseRoomParam(r.query.get('room'));
+    parseRoomParam(r.query.get('room'));
     if (!allow(`roster:${r.ip}`, 300, 60_000, now())) throw bad(429, 'Too many requests. Wait a moment.');
-    const roster = await deps.roster();
-    const exp = expectedSections(room, dayKey(now()));
-    const rank = (s: Student) => (s.section && exp.includes(s.section) ? 0 : s.section ? 1 : 2);
-    const list = [...roster.students.values()].map((s, i) => ({ s, i })).sort((a, b) => rank(a.s) - rank(b.s) || a.i - b.i).map((x) => x.s);
-    return { status: 200, body: { people: list.map((s) => { const home = rank(s) === 0; return { ref: refOf(s.id), id: s.id, home, section: home || !s.section ? null : SECTIONS[s.section].name }; }) } };
+    const ids = [...(await deps.roster()).students.keys()].sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
+    return { status: 200, body: { people: ids.map((id) => ({ ref: refOf(id), id })) } };
   }
 
   /** ตรวจรหัสนักศึกษากับชีท -> ได้ชื่อไว้ให้ยืนยัน (ไม่เจอ = 404 นักศึกษาใหม่ที่ชีทยังไม่อัปเดตกรอกรหัสเองต่อได้) */
   async function lookup(r: Req) {
     needCode(r);
-    const room = parseRoomParam(r.query.get('room'));
+    parseRoomParam(r.query.get('room'));
     const id = (r.query.get('id') ?? '').trim();
     if (!ID_RE.test(id)) throw bad(400, 'Enter your student ID.');
     if (!allow(`lookup:${r.ip}`, 300, 60_000, now())) throw bad(429, 'Too many tries. Wait a moment.');
@@ -326,7 +323,7 @@ export function createApp(deps: Deps) {
     if (!students.size) throw bad(503, "The class list isn't available right now. Ask a TA.");
     const s = findById(students, id);
     if (!s) throw bad(404, "That student ID isn't in the class list (yet).", { notInList: true });
-    return { status: 200, body: { ref: refOf(s.id), name: s.name || 'Name missing in the sheet', home: !!s.section && SECTIONS[s.section].room === room, section: s.section && SECTIONS[s.section].room !== room ? SECTIONS[s.section].name : null } };
+    return { status: 200, body: { ref: refOf(s.id), name: s.name || 'Name missing in the sheet' } };
   }
 
   /** หานักศึกษาจาก ref (เลือกจากรายการ) หรือรหัสที่พิมพ์เอง; รหัสที่ไม่อยู่ในชีทยังเข้าคิวได้ (นักศึกษาใหม่) TA จะเห็นว่า "not in sheet" */

@@ -31,10 +31,8 @@ async function flow(store: Store) {
   assert.equal((await lookup(call, 'x')).status, 400, 'too short');
   assert.equal((await lookup(call, '99999999')).status, 404, 'not in the sheet');
   const l = await lookup(call, '65000004');
-  assert.deepEqual([l.status, l.body.name, l.body.home, l.body.section], [200, 'Anan Srisuk', true, null]);
+  assert.deepEqual([l.status, l.body.name], [200, 'Anan Srisuk']);
   assert.equal(JSON.stringify(l.body).includes('65000004'), false, 'student ID is not echoed back');
-  const cross = (await lookup(call, '65000004', '203')).body; // ย้ายวันมาเรียนกลุ่ม B ได้
-  assert.deepEqual([cross.home, cross.section], [false, 'IT (SEC 1)']);
 
   // เรียก TA
   const anan = l.body, other = (await lookup(call, '65000001')).body;
@@ -149,19 +147,18 @@ test('storeFromEnv accepts the prefixed variables Vercel creates and ignores the
   assert.equal(storeFromEnv({ DB_WORK_KV_REST_API_URL: 'https://x', DB_WORK_KV_REST_API_READ_ONLY_TOKEN: 'ro' } as NodeJS.ProcessEnv).kind, 'memory', 'read-only token cannot write');
 });
 
-test('ID dropdown: expected students first (sheet order), then other sections; no names in the list', async () => {
+test('ID dropdown: plain list of IDs in numeric order; no names, sections or room tags', async () => {
   const { call } = make(new MemoryStore());
-  const get = async (room: string) => (await call('GET', `/api/roster?room=${room}`)).body.people as { ref: string; id: string; home: boolean; section: string | null }[];
-  const p308 = await get('308'); // วันอังคาร: IT SEC 1 ใช้ห้อง 308
+  const get = async (room: string) => (await call('GET', `/api/roster?room=${room}`)).body.people as { ref: string; id: string }[];
+  const p308 = await get('308');
   assert.equal(p308.length, 10);
-  assert.deepEqual(p308.slice(0, 4).map((x) => x.id), ['65000001', '65000002', '65000003', '65000004']);
-  assert.deepEqual(p308.slice(0, 4).map((x) => x.home), [true, true, true, true]);
-  assert.deepEqual([p308[4].home, p308[4].section], [false, 'IT (SEC 2)']);
-  assert.equal(JSON.stringify(p308).includes('Anan'), false, 'names are not in the public list');
-  assert.equal((await get('203')).slice(0, 4).every((x) => x.home), true, 'DSBA is expected in room 203');
+  assert.deepEqual(p308.map((x) => x.id), Array.from({ length: 10 }, (_, i) => `650000${String(i + 1).padStart(2, '0')}`));
+  assert.deepEqual(Object.keys(p308[0]).sort(), ['id', 'ref']);
+  assert.equal(/Anan|SEC|DSBA|IT\b/.test(JSON.stringify(p308)), false);
+  assert.deepEqual((await call('GET', '/api/rooms')).body.rooms.map((r: any) => [r.name, 'tag' in r]), [['Room 308', false], ['Room 203', false]]);
   // เลือกจากรายการ -> ตรวจชื่อ -> เรียก TA ด้วย ref
   const picked = p308[3], who = (await call('GET', `/api/lookup?room=308&id=${picked.id}`)).body;
-  assert.equal(who.ref, picked.ref); assert.equal(who.name, 'Anan Srisuk');
+  assert.deepEqual(who, { ref: picked.ref, name: 'Anan Srisuk' });
   assert.equal((await call('POST', '/api/call', { room: '308', seat: 30, ref: picked.ref })).status, 201);
 });
 
