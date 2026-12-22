@@ -13,7 +13,8 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 
 // ============================ ห้อง และ กลุ่มเรียน ============================
 //  ห้องจริงมี 2 แบบ (ผังที่นั่งต่างกัน):
-//    308 (แบบ IT)   3 บล็อก x 10 แถว x 3 ที่นั่ง = 90 (ซ้าย=โต๊ะคอม, กลาง=โต๊ะสำรอง, ขวา=โต๊ะคอม)
+//    308 (แบบ IT)   3 บล็อก x 10 แถว: ซ้าย/ขวา = โต๊ะคอม ติดเลข 1-60 เรียงทีละแถว ซ้ายไปขวา, กลาง = โต๊ะเล็ก (ไม่มีเลข แต่กดเรียก TA ได้)
+//                   (รหัสที่นั่งในระบบ "seat" ยังนับทุกช่อง 1-90; ส่วนเลขที่แสดงให้คนเห็นคือ label)
 //    203 (แบบ DSBA) 4 โต๊ะคู่ x 10 แถว x 2 ที่นั่ง = 80
 //  กลุ่มเรียน (ใน Google Sheet คอลัมน์ group = A/B/C) ใช้ห้องตามตาราง เวลาสอนไม่ชนกัน และเคลียร์ข้อมูลหมดในคาบ
 //  จึงเลือก "ห้อง" แล้วใช้ผังนั้นได้เลย (ใครจะมาเรียนกลุ่มอื่นก็ได้)
@@ -37,9 +38,13 @@ const isSeat = (room: RoomId, n: unknown): n is number => Number.isInteger(n) &&
 function seatInfo(room: RoomId, seat: number) {
   const l = LAYOUTS[room], perRow = l.groups * l.perGroup, i = seat - 1;
   const row = Math.floor(i / perRow) + 1, block = Math.floor((i % perRow) / l.perGroup) + 1, p = i % l.perGroup;
-  if (l.kind === 'pairs') return { seat, type: 'pc' as const, zone: `Row ${row}, desk ${block}, ${p === 0 ? 'left' : 'right'}` };
-  return { seat, type: (p === 1 ? 'desk' : 'pc') as 'pc' | 'desk', zone: `Row ${row}, block ${block}, ${['left', 'middle', 'right'][p]}` };
+  // label = เลขที่แสดงให้คนเห็น: ห้อง 203 = เลขเดิม, ห้อง 308 นับเฉพาะโต๊ะคอม (ซ้าย/ขวา) ต่อเนื่อง 1,2,3,4... โต๊ะเล็กตรงกลางไม่มีเลข (null)
+  if (l.kind === 'pairs') return { seat, label: seat as number | null, type: 'pc' as const, zone: `Row ${row}, desk ${block}, ${p === 0 ? 'left' : 'right'}` };
+  const small = p === 1;
+  return { seat, label: small ? null : (row - 1) * l.groups * 2 + (block - 1) * 2 + (p === 0 ? 1 : 2), type: (small ? 'desk' : 'pc') as 'pc' | 'desk', zone: `Row ${row}, block ${block}, ${small ? 'small desk' : ['left', 'middle', 'right'][p]}` };
 }
+/** ข้อความเรียกที่นั่งให้คนอ่าน: "seat 12" หรือ "the small desk (Row 2, block 1)" */
+const seatText = (room: RoomId, seat: number) => { const i = seatInfo(room, seat); return i.label ? `seat ${i.label}` : `the small desk (${i.zone.replace(', small desk', '')})`; };
 const allSeats = (room: RoomId) => Array.from({ length: LAYOUTS[room].seatCount }, (_, i) => seatInfo(room, i + 1));
 const sectionsOf = (room: RoomId) => SECTION_IDS.filter((x) => SECTIONS[x].room === room);
 const WEEKDAY: Record<string, number> = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
@@ -217,6 +222,7 @@ class HttpError extends Error {
   constructor(status: number, message: string, extra: Record<string, unknown> = {}) { super(message); this.status = status; this.extra = extra; }
 }
 const bad = (status: number, message: string, extra?: Record<string, unknown>) => new HttpError(status, message, extra);
+const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 
 const hits = new Map<string, number[]>(); // ตัวกันยิงถี่ (ต่อ instance; ใช้เป็นแค่ด่านแรก)
 function allow(key: string, limit: number, windowMs: number, now: number) {
@@ -271,12 +277,12 @@ export function createApp(deps: Deps) {
   /** ใส่คนเข้าคิวแบบ atomic: ที่นั่งเดียวไม่ซ้ำ และหนึ่งคนไม่อยู่สองที่ */
   async function enqueue(room: RoomId, seat: number, student: Student) {
     const entry: Entry = { id: await store.incr('wc:seq'), room, seat, studentId: student.id, name: student.name, status: 'waiting', createdAt: new Date(now()).toISOString(), ticket: randomBytes(12).toString('base64url') };
-    if (!(await store.hsetnx(qKey(room), String(seat), JSON.stringify(entry)))) throw bad(409, `Seat ${seat} is already in the queue`);
+    if (!(await store.hsetnx(qKey(room), String(seat), JSON.stringify(entry)))) throw bad(409, `${cap(seatText(room, seat))} is already in the queue`);
     if (!(await store.hsetnx(WHO, student.id, `${room}:${seat}`))) {
       const [r, s] = ((await store.hget(WHO, student.id)) ?? '').split(':');
       const other = isRoom(r) ? await store.hget(qKey(r), s) : null;
       const alive = other && (JSON.parse(other) as Entry).studentId === student.id;
-      if (alive) { await store.hdel(qKey(room), String(seat)); throw bad(409, `${student.name || student.id} is already in the queue (seat ${s})`); }
+      if (alive) { await store.hdel(qKey(room), String(seat)); throw bad(409, `${student.name || student.id} is already in the queue (${isRoom(r) ? seatText(r, Number(s)) : 'another seat'})`); }
       await store.hset(WHO, student.id, `${room}:${seat}`); // ข้อมูลค้างจากคิวที่ถูกล้างไปแล้ว
     }
     return entry;
@@ -294,7 +300,7 @@ export function createApp(deps: Deps) {
       status: 200, headers: { 'cache-control': 'public, s-maxage=3, stale-while-revalidate=6' },
       body: {
         ...roomInfo(room),
-        seats: allSeats(room).map((s) => { const e = by.get(s.seat); return { seat: s.seat, type: s.type, status: e?.status ?? 'free', position: pos.get(s.seat) ?? null, eid: e?.id ?? null }; }),
+        seats: allSeats(room).map((s) => { const e = by.get(s.seat); return { seat: s.seat, label: s.label, type: s.type, status: e?.status ?? 'free', position: pos.get(s.seat) ?? null, eid: e?.id ?? null }; }),
         waiting: pos.size, checking: entries.length - pos.size,
       },
     };
@@ -384,10 +390,10 @@ export function createApp(deps: Deps) {
       const { entries, pos, stats } = parseRoomHash(hashes[i]);
       const bySeat = new Map(entries.map((e) => [e.seat, e]));
       const n = stats[`~n:${today}`] ?? 0, w = stats[`~w:${today}`] ?? 0;
-      for (const e of entries) all.push({ id: e.id, room, seat: e.seat, zone: seatInfo(room, e.seat).zone, studentId: e.studentId, name: e.name, status: e.status, ta: e.ta ?? null, waitingSec: waitingSec(e.createdAt), position: pos.get(e.seat) ?? null });
+      for (const e of entries) all.push({ id: e.id, room, seat: e.seat, label: seatInfo(room, e.seat).label, zone: seatInfo(room, e.seat).zone, studentId: e.studentId, name: e.name, status: e.status, ta: e.ta ?? null, waitingSec: waitingSec(e.createdAt), position: pos.get(e.seat) ?? null });
       return {
         room, layout: LAYOUTS[room], info: roomInfo(room), stats: { servedToday: n, avgWaitSec: n ? Math.round(w / n) : null },
-        seats: allSeats(room).map((s) => { const e = bySeat.get(s.seat); return { seat: s.seat, type: s.type, zone: s.zone, studentId: e?.studentId ?? '', name: e?.name ?? '', status: e?.status ?? 'free', position: pos.get(s.seat) ?? null }; }),
+        seats: allSeats(room).map((s) => { const e = bySeat.get(s.seat); return { seat: s.seat, label: s.label, type: s.type, zone: s.zone, studentId: e?.studentId ?? '', name: e?.name ?? '', status: e?.status ?? 'free', position: pos.get(s.seat) ?? null }; }),
       };
     });
     return { status: 200, body: { sheet: { source: roster.source, updatedAt: roster.updatedAt, error: roster.error, warnings: roster.warnings, students: roster.students.size, bySection }, store: store.kind, rooms, entries: all } };

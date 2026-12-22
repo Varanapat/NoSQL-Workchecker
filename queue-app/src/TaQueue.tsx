@@ -2,10 +2,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, errorMessage } from './api';
 import { Button, Metric, PageTitle } from './components';
-import { Legend, Room, isNow, roomTitle, type Layout, type RoomId, type RoomInfo, type SeatStatus } from './Queue';
+import { Legend, Room, isNow, roomTitle, seatText, type Layout, type RoomId, type RoomInfo, type SeatStatus } from './Queue';
 
-interface TaSeat { seat: number; type: 'pc' | 'desk'; zone: string; studentId: string; name: string; status: SeatStatus; position: number | null }
-interface Entry { id: number; room: RoomId; seat: number; zone: string; studentId: string; name: string; status: 'waiting' | 'checking'; ta: string | null; waitingSec: number; position: number | null }
+interface TaSeat { seat: number; label: number | null; type: 'pc' | 'desk'; zone: string; studentId: string; name: string; status: SeatStatus; position: number | null }
+interface Entry { id: number; room: RoomId; seat: number; label: number | null; zone: string; studentId: string; name: string; status: 'waiting' | 'checking'; ta: string | null; waitingSec: number; position: number | null }
 interface TaQueue {
   store?: 'upstash' | 'memory';
   sheet: { source: string; updatedAt: string | null; error: string | null; warnings: string[]; students: number; bySection: Record<string, number> };
@@ -43,7 +43,7 @@ export function TaQueuePage({ onNotice }: { onNotice: (m: string) => void }) {
   };
 
   return <>
-    <PageTitle eyebrow="GRADING" title="Check queue" description="Students pick their seat and their name to call you. Names come from the roster sheet."
+    <PageTitle eyebrow="GRADING" title="Check queue" description="Students pick their seat and their student ID to call you. Names come from the roster sheet."
       action={<div className="inline-actions">
         <Button onClick={() => void act(() => api.post('/ta-refresh'))}>Refresh sheet</Button>
         <Button variant="danger" onClick={clear}>Clear {room ? roomTitle(room.info) : ''}</Button>
@@ -70,7 +70,7 @@ export function TaQueuePage({ onNotice }: { onNotice: (m: string) => void }) {
           <div className="queue-head"><strong>Queue</strong></div>
           {!entries.length ? <p className="inline-note">No one is waiting.</p> : <div className="queue-list">{entries.map(e => <div className={`queue-row ${e.status}`} key={e.id}>
             <span className="queue-pos">{e.status === 'checking' ? '…' : `#${e.position}`}</span>
-            <div className="queue-who"><strong>Seat {e.seat} · {e.name || 'No name'}</strong><small>{e.studentId} · {roomName(e.room)} · {e.zone} · {e.status === 'checking' ? `checking (${e.ta})` : `waiting ${mins(e.waitingSec)}`}</small></div>
+            <div className="queue-who"><strong>{e.label ? `Seat ${e.label}` : 'Small desk'} · {e.name || 'No name'}</strong><small>{e.studentId} · {roomName(e.room)} · {e.zone} · {e.status === 'checking' ? `checking (${e.ta})` : `waiting ${mins(e.waitingSec)}`}</small></div>
             {e.status === 'waiting'
               ? <Button variant="primary" onClick={() => void act(() => api.post('/ta-entry', { room: e.room, seat: e.seat, id: e.id, action: 'start' }))}>Check</Button>
               : <Button variant="primary" onClick={() => void act(() => api.post('/ta-entry', { room: e.room, seat: e.seat, id: e.id, action: 'done' }))}>Done</Button>}
@@ -80,13 +80,13 @@ export function TaQueuePage({ onNotice }: { onNotice: (m: string) => void }) {
         <div className="queue-panel">
           <div className="queue-head"><Legend/><span className="inline-note">Tap a free seat to call for a student</span></div>
           {room && [room].map(r => <div key={r.room} className="queue-room-block">
-            <div className="queue-room-title">{roomTitle(r.info)}<span>{r.layout.seatCount} seats · {r.layout.kind === 'pairs' ? 'double desks' : 'blocks of 3'}</span></div>
+            <div className="queue-room-title">{roomTitle(r.info)}<span>{r.layout.kind === 'pairs' ? `${r.layout.seatCount} seats · double desks` : `${r.layout.seatCount * 2 / 3} numbered desks + ${r.layout.seatCount / 3} small desks (no number) · blocks of 3`}</span></div>
             <Room layout={r.layout} mine={callSeat?.room === r.room ? callSeat.seat : null}
               onPick={seat => { if (r.seats.find(x => x.seat === seat)?.status === 'free') { setCallSeat({ room: r.room, seat }); setCallId(''); } }}
-              seats={r.seats.map(s => ({ seat: s.seat, type: s.type, status: s.status, title: `${roomTitle(r.info)} · seat ${s.seat} · ${s.zone}${s.studentId ? ` · ${s.name || 'No name'} (${s.studentId})` : ''}` }))}/>
+              seats={r.seats.map(s => ({ seat: s.seat, label: s.label, type: s.type, status: s.status, title: `${roomTitle(r.info)} · ${s.label ? `seat ${s.label}` : 'small desk'} · ${s.zone}${s.studentId ? ` · ${s.name || 'No name'} (${s.studentId})` : ''}` }))}/>
           </div>)}
           {callSeat && <form className="queue-confirm" onSubmit={e => { e.preventDefault(); void act(async () => { await api.post('/ta-call', { room: callSeat.room, seat: callSeat.seat, studentId: callId.trim() }); setCallSeat(null); }); }}>
-            <strong>{room ? roomTitle(room.info) : ''} · seat {callSeat.seat}</strong>
+            <strong>{room ? roomTitle(room.info) : ''} · {seatText(room?.seats.find(x => x.seat === callSeat.seat)?.label)}</strong>
             <input autoFocus placeholder="Student ID" value={callId} onChange={e => setCallId(e.target.value)} aria-label="Student ID"/>
             <Button variant="primary" type="submit" disabled={!callId.trim()}>Add to queue</Button>
             <Button variant="ghost" type="button" onClick={() => setCallSeat(null)}>Close</Button>

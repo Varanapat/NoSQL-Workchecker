@@ -13,10 +13,10 @@ export function Legend() {
   return <div className="queue-legend"><span><i className="free" />Free</span><span><i className="waiting" />Waiting</span><span><i className="checking" />Being checked</span></div>;
 }
 
-/** ผังห้อง: บล็อกละ perGroup ที่นั่ง เรียงเลขทีละแถวจากซ้ายไปขวา (ห้อง C ล้อมกรอบเป็นโต๊ะคู่) */
+/** ผังห้อง: บล็อกละ perGroup ที่นั่ง เรียงเลขทีละแถวจากซ้ายไปขวา (โต๊ะเล็กในห้อง 308 ไม่มีเลข แต่กดได้) (ห้อง C ล้อมกรอบเป็นโต๊ะคู่) */
 export function Room({ layout, seats, mine, onPick }: {
   layout: Layout;
-  seats: { seat: number; type: 'pc' | 'desk'; status: SeatStatus; title?: string }[];
+  seats: { seat: number; label: number | null; type: 'pc' | 'desk'; status: SeatStatus; title?: string }[];
   mine?: number | null; onPick: (seat: number) => void;
 }) {
   const perRow = layout.groups * layout.perGroup;
@@ -24,7 +24,10 @@ export function Room({ layout, seats, mine, onPick }: {
     seats.filter(s => ((s.seat - 1) % perRow) >= g * layout.perGroup && ((s.seat - 1) % perRow) < (g + 1) * layout.perGroup));
   return <div className={`queue-room ${layout.kind}`} style={{ gridTemplateColumns: `repeat(${layout.groups}, minmax(0, 1fr))` }}>{groups.map((list, g) =>
     <div className="queue-group" key={g} style={{ gridTemplateColumns: `repeat(${layout.perGroup}, minmax(0, 1fr))` }}>
-      {list.map(s => <button key={s.seat} type="button" title={s.title} aria-label={`Seat ${s.seat}, ${s.status}`}
-        className={`queue-seat ${s.type} ${s.status}${mine === s.seat ? ' mine' : ''}`} onClick={() => onPick(s.seat)}>{s.seat}</button>)}
+      {list.map(s => <button key={s.seat} type="button" title={s.title} aria-label={`${s.label ? `Seat ${s.label}` : 'Small desk'}, ${s.status}`}
+        className={`queue-seat ${s.type} ${s.status}${mine === s.seat ? ' mine' : ''}`} onClick={() => onPick(s.seat)}>{s.label ?? ''}</button>)}
     </div>)}</div>;
 }
+
+/** ที่นั่งเรียกให้คนอ่าน: "seat 12" หรือ "the small desk" (โต๊ะเล็กไม่มีเลข) */
+export const seatText = (label: number | null | undefined) => (label ? `seat ${label}` : 'the small desk');

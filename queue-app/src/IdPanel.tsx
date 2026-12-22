@@ -12,8 +12,8 @@ const ID_KEY = 'student-id';
 const SHOW = 6;   // แสดงรายการที่ตรงสูงสุดกี่รายการ (พิมพ์เพิ่มเพื่อให้เหลือน้อยลง)
 export const whoBody = (p: Person) => (p.manual ? { id: p.id } : { ref: p.ref });   // ส่งให้เซิร์ฟเวอร์
 
-export function IdPanel({ seat, room, roomName, needsCode, action, busyLabel, onConfirm, onClose }: {
-  seat: number; room: RoomId; roomName: string; needsCode: boolean;
+export function IdPanel({ seatLabel, room, roomName, needsCode, action, busyLabel, onConfirm, onClose }: {
+  seatLabel: string; room: RoomId; roomName: string; needsCode: boolean;
   action: string; busyLabel: string;
   onConfirm: (p: Person) => Promise<void>; onClose: () => void;
 }) {
@@ -58,15 +58,15 @@ export function IdPanel({ seat, room, roomName, needsCode, action, busyLabel, on
     catch (e) { if (!needCodeAgain(e)) { setErr(errorMessage(e)); if (e instanceof ApiError && (e.status === 409 || e.status === 403)) setPerson(null); } } finally { setBusy(false); }
   };
 
-  return <div className="queue-confirm who" role="dialog" aria-label={`Seat ${seat}`}>
-    <div className="who-head"><strong>{roomName} · seat {seat}</strong><Button variant="ghost" onClick={onClose}>Close</Button></div>
+  return <div className="queue-confirm who" role="dialog" aria-label={seatLabel}>
+    <div className="who-head"><strong>{roomName} · {seatLabel}</strong><Button variant="ghost" onClick={onClose}>Close</Button></div>
     {askCode ? <form className="who-row" onSubmit={e => { e.preventDefault(); setClassCode(code.trim()); setAskCode(false); setErr(''); }}>
       <input autoFocus placeholder="Class code (shown in class)" value={code} onChange={e => setCode(e.target.value)} aria-label="Class code"/>
       <Button variant="primary" type="submit" disabled={!code.trim()}>Continue</Button></form>
     : person ? <div className="who-row">
         {person.manual
-          ? <span>Student ID <strong>{person.id}</strong> isn’t in the class list yet. Call a TA with this ID at seat {seat}?</span>
-          : <span>{action} as <strong>{person.name}</strong> at seat {seat}?</span>}
+          ? <span>Student ID <strong>{person.id}</strong> isn’t in the class list yet. Call a TA with this ID at {seatLabel}?</span>
+          : <span>{action} as <strong>{person.name}</strong> at {seatLabel}?</span>}
         <Button variant="primary" disabled={busy} onClick={() => void confirm()}>{busy ? busyLabel : action}</Button>
         <button className="text-button" onClick={() => setPerson(null)}>{person.manual ? 'Back' : 'Not me'}</button></div>
     : <form onSubmit={e => { e.preventDefault(); submit(); }}>

@@ -3,15 +3,16 @@ import { useCallback, useEffect, useState } from 'react';
 import { ApiError, api, errorMessage } from './api';
 import { Button, PageTitle } from './components';
 import { IdPanel, whoBody, type Person } from './IdPanel';
-import { Legend, Room, isNow, roomTitle, type Layout, type RoomId, type RoomInfo, type SeatStatus } from './Queue';
+import { Legend, Room, isNow, roomTitle, seatText, type Layout, type RoomId, type RoomInfo, type SeatStatus } from './Queue';
 
 interface RoomMeta extends RoomInfo { layout: Layout }
-interface PubSeat { seat: number; type: 'pc' | 'desk'; status: SeatStatus; position: number | null; eid: number | null }
+interface PubSeat { seat: number; label: number | null; type: 'pc' | 'desk'; status: SeatStatus; position: number | null; eid: number | null }
 interface PubState extends RoomMeta { seats: PubSeat[]; waiting: number; checking: number }
 interface Mine { room: RoomId; seat: number; eid: number; ticket: string; name: string; at: number }
 
 const load = <T,>(k: string, fb: T): T => { try { return JSON.parse(localStorage.getItem(k) || '') as T; } catch { return fb; } };
 const save = (k: string, v: unknown) => { if (v === null || v === undefined) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v)); };
+const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 const GRACE_MS = 10_000; // หลังกดเรียกใหม่ ข้อมูลผังอาจเป็นของเก่าไม่เกินสองสามวินาที
 
 export function StudentQueue() {
@@ -52,7 +53,7 @@ export function StudentQueue() {
   useEffect(() => {
     if (!mine || !q || q.room !== mine.room) return;
     const s = q.seats.find(x => x.seat === mine.seat);
-    if ((!s || s.eid !== mine.eid) && Date.now() - mine.at > GRACE_MS) { setMsg(`Seat ${mine.seat} is clear. Call again if you still need a check.`); setMine(null); }
+    if ((!s || s.eid !== mine.eid) && Date.now() - mine.at > GRACE_MS) { setMsg(`${cap(seatText(s?.label ?? q.seats.find(x => x.seat === mine.seat)?.label))} is clear. Call again if you still need a check.`); setMine(null); }
   }, [q, mine]);
 
   const callTa = async (seat: number, p: Person) => {
@@ -82,9 +83,9 @@ export function StudentQueue() {
       {rooms.map(r => <button key={r.room} role="tab" aria-selected={room === r.room} className={room === r.room ? 'on' : ''} onClick={() => setRoom(r.room)}>
         <b>{roomTitle(r)}</b>{isNow(r) && <em>Now</em>}</button>)}
     </div>}
-    {here && mineLive && seatNow?.status === 'waiting' && <div className="queue-status waiting">You're in the queue at seat {here.seat}. {seatNow.position === 1 ? "You're next." : `${(seatNow.position ?? 1) - 1} ahead of you.`} Tap your seat to cancel.</div>}
-    {here && mineLive && seatNow?.status === 'checking' && <div className="queue-status checking">A TA is checking seat {here.seat} now.</div>}
-    {here && !mineLive && Date.now() - here.at <= GRACE_MS && <div className="queue-status waiting">You're in the queue at seat {here.seat}.</div>}
+    {here && mineLive && seatNow?.status === 'waiting' && <div className="queue-status waiting">You're in the queue at {seatText(seatNow.label)}. {seatNow.position === 1 ? "You're next." : `${(seatNow.position ?? 1) - 1} ahead of you.`} Tap your seat to cancel.</div>}
+    {here && mineLive && seatNow?.status === 'checking' && <div className="queue-status checking">A TA is checking {seatText(seatNow.label)} now.</div>}
+    {here && !mineLive && Date.now() - here.at <= GRACE_MS && <div className="queue-status waiting">You're in the queue at {seatText(seatNow?.label ?? q?.seats.find(x => x.seat === here.seat)?.label)}.</div>}
     {msg && <div className="queue-status">{msg}</div>}
     <div className="queue-panel">
       <div className="queue-head"><Legend/>{q && <span className="inline-note">{q.waiting} waiting · {q.checking} being checked</span>}</div>
@@ -92,7 +93,7 @@ export function StudentQueue() {
         <Room layout={q.layout} mine={here?.seat ?? null} onPick={onPick} seats={q.seats}/>}
     </div>
     {pick && picked && room && (picked.status === 'waiting'
-      ? <div className="queue-confirm" role="dialog" aria-label={`Seat ${pick}`}><strong>Seat {pick}</strong><span>Cancel your request?</span><Button variant="danger" onClick={() => void cancel()}>Cancel request</Button><Button variant="ghost" onClick={() => setPick(null)}>Close</Button></div>
-      : <IdPanel seat={pick} room={room} roomName={roomMeta ? roomTitle(roomMeta) : ''} needsCode={needsCode} action="Call TA" busyLabel="Calling…" onConfirm={p => callTa(pick, p)} onClose={() => setPick(null)}/>)}
+      ? <div className="queue-confirm" role="dialog" aria-label={cap(seatText(picked?.label))}><strong>{cap(seatText(picked?.label))}</strong><span>Cancel your request?</span><Button variant="danger" onClick={() => void cancel()}>Cancel request</Button><Button variant="ghost" onClick={() => setPick(null)}>Close</Button></div>
+      : <IdPanel seatLabel={seatText(picked?.label)} room={room} roomName={roomMeta ? roomTitle(roomMeta) : ''} needsCode={needsCode} action="Call TA" busyLabel="Calling…" onConfirm={p => callTa(pick, p)} onClose={() => setPick(null)}/>)}
   </>;
 }

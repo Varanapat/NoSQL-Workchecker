@@ -191,3 +191,25 @@ test('attendance endpoints are gone', async () => {
   const auth = { authorization: await ta() };
   for (const path of ['/api/ta-attendance', '/api/ta-attendance-export']) assert.equal((await call('GET', path, {}, auth)).status, 404, path);
 });
+
+test('room 308: computer desks are numbered 1..60 in order; small desks have no number but can still call a TA', async () => {
+  const { call, ta } = make(new MemoryStore());
+  const st = (await call('GET', '/api/state?room=308')).body.seats as { seat: number; label: number | null; type: string }[];
+  assert.equal(st.length, 90, 'every desk, including the small ones, can be tapped');
+  const small = st.filter((s) => s.type === 'desk'), pcs = st.filter((s) => s.type === 'pc');
+  assert.equal(small.length, 30); assert.equal(small.every((s) => s.label === null), true, 'small desks show no number');
+  assert.deepEqual(pcs.map((s) => s.label), Array.from({ length: 60 }, (_, i) => i + 1), 'computer desks: 1,2,3,... with no gaps');
+  assert.deepEqual(st.slice(0, 7).map((s) => s.label), [1, null, 2, 3, null, 4, 5], 'row 1 reads 1 [small] 2 | 3 [small] 4 | 5 ...');
+  assert.equal((await call('GET', '/api/state?room=203')).body.seats.every((s: any, i: number) => s.label === i + 1), true, 'room 203 keeps 1..80');
+  // โต๊ะเล็กกดเรียกได้ TA เห็นเป็นตำแหน่ง ไม่ใช่เลข
+  const ref = (await call('GET', '/api/lookup?room=308&id=65000001')).body.ref;
+  assert.equal((await call('POST', '/api/call', { room: '308', seat: 2, ref })).status, 201);
+  const ref2 = (await call('GET', '/api/lookup?room=308&id=65000002')).body.ref;
+  const dup = await call('POST', '/api/call', { room: '308', seat: 2, ref: ref2 });
+  assert.equal(dup.status, 409); assert.match(dup.body.error, /small desk \(Row 1, block 1\)/);
+  assert.equal((await call('POST', '/api/call', { room: '308', seat: 3, ref: ref2 })).status, 201);
+  const q = (await call('GET', '/api/ta-queue', {}, { authorization: await ta() })).body.entries as any[];
+  assert.deepEqual(q.map((e) => [e.label, e.zone]), [[null, 'Row 1, block 1, small desk'], [2, 'Row 1, block 1, right']]);
+  const dup2 = await call('POST', '/api/call', { room: '308', seat: 9, ref });
+  assert.equal(dup2.status, 409); assert.match(dup2.body.error, /already in the queue \(the small desk \(Row 1, block 1\)\)/);
+});
