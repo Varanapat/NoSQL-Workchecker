@@ -1,5 +1,5 @@
 // ผังห้อง + คำอธิบายสีที่นั่ง (คัดลอกจาก front-end ของระบบหลัก เพื่อให้หน้าตาเหมือนกัน)
-export type SeatStatus = 'free' | 'waiting' | 'checking' | 'present' | 'late';
+export type SeatStatus = 'free' | 'waiting' | 'checking';
 export type RoomId = '308' | '203';
 export interface SectionMeta { id: string; name: string; day: number; part: 'am' | 'pm'; label: string }
 export interface RoomInfo { room: RoomId; name: string; tag: string; sections: SectionMeta[] }
@@ -9,10 +9,8 @@ export const nowSlot = () => { const n = new Date(); return n.getDay() * 2 + (n.
 /** ห้องนี้มีกลุ่มไหนกำลังสอนอยู่ตอนนี้ไหม */
 export const isNow = (r: { sections: SectionMeta[] }) => r.sections.some(x => slotOf(x) === nowSlot());
 export interface Layout { room: RoomId; kind: 'blocks' | 'pairs'; groups: number; perGroup: number; rows: number; seatCount: number }
-export function Legend({ kind = 'queue' }: { kind?: 'queue' | 'attendance' }) {
-  return kind === 'attendance'
-    ? <div className="queue-legend"><span><i className="free" />Free</span><span><i className="present" />Checked in</span><span><i className="late" />Late</span></div>
-    : <div className="queue-legend"><span><i className="free" />Free</span><span><i className="waiting" />Waiting</span><span><i className="checking" />Being checked</span></div>;
+export function Legend() {
+  return <div className="queue-legend"><span><i className="free" />Free</span><span><i className="waiting" />Waiting</span><span><i className="checking" />Being checked</span></div>;
 }
 
 /** ผังห้อง: บล็อกละ perGroup ที่นั่ง เรียงเลขทีละแถวจากซ้ายไปขวา (ห้อง C ล้อมกรอบเป็นโต๊ะคู่) */

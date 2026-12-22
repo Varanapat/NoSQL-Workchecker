@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ApiError, api, errorMessage } from './api';
 import { Button, PageTitle } from './components';
-import { IdPanel, type Person } from './IdPanel';
+import { IdPanel, whoBody, type Person } from './IdPanel';
 import { Legend, Room, isNow, roomTitle, type Layout, type RoomId, type RoomInfo, type SeatStatus } from './Queue';
 
 interface RoomMeta extends RoomInfo { layout: Layout }
@@ -56,7 +56,7 @@ export function StudentQueue() {
   }, [q, mine]);
 
   const callTa = async (seat: number, p: Person) => {
-    const r = await api.post<{ eid: number; ticket: string; position: number | null; name: string }>('/call', { room, seat, ref: p.ref });
+    const r = await api.post<{ eid: number; ticket: string; position: number | null; name: string }>('/call', { room, seat, ...whoBody(p) });
     setMine({ room: room!, seat, eid: r.eid, ticket: r.ticket, name: r.name, at: Date.now() });
     setPick(null); setMsg(''); void refresh();
   };
@@ -76,7 +76,7 @@ export function StudentQueue() {
   const roomMeta = rooms?.find(r => r.room === room);
 
   return <>
-    <PageTitle eyebrow="CHECK QUEUE" title="Call a TA" description="Pick the class you're attending today, tap the seat you're sitting at, then choose your name from the list to call a TA to check your assignment. Joining from another section? Find yourself under “Another section”."/>
+    <PageTitle eyebrow="CHECK QUEUE" title="Call a TA" description="Pick the class you're attending today, tap the seat you're sitting at, then choose your student ID to call a TA to check your assignment. Joining from another section? Find your ID under “Another section”."/>
     {err && <div className="api-banner" role="alert"><span>{err}</span><button onClick={() => { setErr(''); void refresh(); }}>Retry</button></div>}
     {rooms && <div className="queue-tabs" role="tablist" aria-label="Class session">
       {rooms.map(r => <button key={r.room} role="tab" aria-selected={room === r.room} className={room === r.room ? 'on' : ''} onClick={() => setRoom(r.room)}>
