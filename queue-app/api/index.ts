@@ -6,26 +6,32 @@
 //   QUEUE_SHEET_URL    ลิงก์ Google Sheet รายชื่อ (รหัส, ชื่อ, กลุ่ม A/B/C) -- "ทุกคนที่มีลิงก์ดูได้" หรือ publish เป็น CSV
 //   TA_USERS           บัญชี TA: user:password:ชื่อ,user2:password2:ชื่อ2
 //   AUTH_SECRET        สตริงสุ่มยาว ๆ ใช้เซ็น token ของ TA และสร้างรหัสอ้างอิงนักศึกษา
-//   CLASS_CODE         (ไม่บังคับ) รหัสห้อง ถ้าตั้ง นักศึกษาต้องกรอกก่อนค้นหาชื่อ/เรียก TA/เช็คชื่อ
-//   LATE_AFTER         (ไม่บังคับ) เวลาที่เช็คชื่อหลังจากนี้นับว่า "มาสาย" (เวลาไทย) เช่น 13:30 หรือแยกตามกลุ่ม A=13:30,B=13:30,C=09:30
+//   CLASS_CODE         (ไม่บังคับ และไม่จำเป็นแล้ว) ถ้าตั้ง นักศึกษาต้องกรอกรหัสห้องก่อนใช้ ปกติให้ใช้รหัสนักศึกษายืนยันตัวแทน
+//   LATE_AFTER         (ไม่บังคับ) เวลาที่เช็คชื่อหลังจากนี้นับว่า "มาสาย" (เวลาไทย) เช่น 13:30 หรือแยกตามห้อง 308=13:30,203=09:30
 //   KV_REST_API_URL / KV_REST_API_TOKEN (หรือ UPSTASH_REDIS_REST_URL / UPSTASH_REDIS_REST_TOKEN)
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
-// ============================ ผังห้อง ============================
-//  A, B: 3 บล็อก x 10 แถว x 3 ที่นั่ง = 90 (ซ้าย=โต๊ะคอม, กลาง=โต๊ะสำรอง, ขวา=โต๊ะคอม)   C: 4 โต๊ะคู่ x 10 แถว x 2 ที่นั่ง = 80
-export const ROOM_IDS = ['A', 'B', 'C'] as const;
+// ============================ ห้อง และ กลุ่มเรียน ============================
+//  ห้องจริงมี 2 แบบ (ผังที่นั่งต่างกัน):
+//    308 (แบบ IT)   3 บล็อก x 10 แถว x 3 ที่นั่ง = 90 (ซ้าย=โต๊ะคอม, กลาง=โต๊ะสำรอง, ขวา=โต๊ะคอม)
+//    203 (แบบ DSBA) 4 โต๊ะคู่ x 10 แถว x 2 ที่นั่ง = 80
+//  กลุ่มเรียน (ใน Google Sheet คอลัมน์ group = A/B/C) ใช้ห้องตามตาราง เวลาสอนไม่ชนกัน และเคลียร์ข้อมูลหมดในคาบ
+//  จึงเลือก "ห้อง" แล้วใช้ผังนั้นได้เลย (ใครจะมาเรียนกลุ่มอื่นก็ได้)
+export const ROOM_IDS = ['308', '203'] as const;
 export type RoomId = (typeof ROOM_IDS)[number];
+export const SECTION_IDS = ['A', 'B', 'C'] as const;
+export type SectionId = (typeof SECTION_IDS)[number];
 interface RoomLayout { room: RoomId; kind: 'blocks' | 'pairs'; groups: number; perGroup: number; rows: number; seatCount: number }
 const LAYOUTS: Record<RoomId, RoomLayout> = {
-  A: { room: 'A', kind: 'blocks', groups: 3, perGroup: 3, rows: 10, seatCount: 90 },
-  B: { room: 'B', kind: 'blocks', groups: 3, perGroup: 3, rows: 10, seatCount: 90 },
-  C: { room: 'C', kind: 'pairs', groups: 4, perGroup: 2, rows: 10, seatCount: 80 },
+  '308': { room: '308', kind: 'blocks', groups: 3, perGroup: 3, rows: 10, seatCount: 90 },
+  '203': { room: '203', kind: 'pairs', groups: 4, perGroup: 2, rows: 10, seatCount: 80 },
 };
-export const ROOM_SCHEDULE: Record<RoomId, { name: string; day: number; part: 'am' | 'pm'; label: string }> = {
-  A: { name: 'IT (SEC 1)', day: 2, part: 'pm', label: 'Tuesday afternoon' },
-  B: { name: 'IT (SEC 2)', day: 3, part: 'pm', label: 'Wednesday afternoon' },
-  C: { name: 'DSBA', day: 3, part: 'am', label: 'Wednesday morning' },
+export const ROOM_INFO: Record<RoomId, { name: string; tag: string }> = { '308': { name: 'Room 308', tag: 'IT' }, '203': { name: 'Room 203', tag: 'DSBA' } };
+export const SECTIONS: Record<SectionId, { name: string; day: number; part: 'am' | 'pm'; label: string; room: RoomId }> = {
+  A: { name: 'IT (SEC 1)', day: 2, part: 'pm', label: 'Tuesday afternoon', room: '308' },
+  B: { name: 'IT (SEC 2)', day: 3, part: 'pm', label: 'Wednesday afternoon', room: '308' },
+  C: { name: 'DSBA', day: 3, part: 'am', label: 'Wednesday morning', room: '203' },
 };
 const isRoom = (r: unknown): r is RoomId => typeof r === 'string' && (ROOM_IDS as readonly string[]).includes(r);
 const isSeat = (room: RoomId, n: unknown): n is number => Number.isInteger(n) && (n as number) >= 1 && (n as number) <= LAYOUTS[room].seatCount;
@@ -36,9 +42,14 @@ function seatInfo(room: RoomId, seat: number) {
   return { seat, type: (p === 1 ? 'desk' : 'pc') as 'pc' | 'desk', zone: `Row ${row}, block ${block}, ${['left', 'middle', 'right'][p]}` };
 }
 const allSeats = (room: RoomId) => Array.from({ length: LAYOUTS[room].seatCount }, (_, i) => seatInfo(room, i + 1));
+const sectionsOf = (room: RoomId) => SECTION_IDS.filter((x) => SECTIONS[x].room === room);
+const WEEKDAY: Record<string, number> = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+const weekdayOf = (date: string) => WEEKDAY[new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Bangkok', weekday: 'short' }).format(new Date(`${date}T12:00:00+07:00`))];
+/** กลุ่มที่ "ควรมา" ห้องนี้ในวันนั้น (ตามตารางสอน) ถ้าวันนั้นไม่มีกลุ่มไหนสอนในห้องนี้ (เช่นสอนชดเชย) ถือว่าทุกกลุ่มของห้องนี้ */
+const expectedSections = (room: RoomId, date: string): SectionId[] => { const day = weekdayOf(date), sec = sectionsOf(room), today = sec.filter((x) => SECTIONS[x].day === day); return today.length ? today : sec; };
 
 // ============================ รายชื่อนักศึกษาจาก Google Sheet ============================
-export interface Student { id: string; name: string; room: RoomId | null }
+export interface Student { id: string; name: string; section: SectionId | null }
 export interface Roster { students: Map<string, Student>; warnings: string[]; source: 'url' | 'none'; updatedAt: string | null; error: string | null }
 
 /** CSV ตาม RFC 4180 แบบย่อ */
@@ -63,22 +74,22 @@ const ALIASES: Record<'studentId' | 'name' | 'group', string[]> = {
   studentId: ['studentid', 'id', 'sid', 'รหัส', 'รหัสนักศึกษา'],
   name: ['name', 'studentname', 'fullname', 'ชื่อ', 'ชื่อนามสกุล', 'ชื่อ-สกุล'],
 };
-/** "A", "Group A", "กลุ่ม A", "พ.เช้า" -> 'A' | 'B' | 'C' | null */
-export function parseRoom(raw: string): RoomId | null {
+/** "A", "Group A", "กลุ่ม A", "พ.เช้า" -> 'A' | 'B' | 'C' | null (กลุ่มเรียนใน Google Sheet) */
+export function parseSection(raw: string): SectionId | null {
   const t = raw.trim().replace(/^(group|room|section|sec|กลุ่ม|ห้อง)[\s:_-]*/i, '').toUpperCase();
-  if (isRoom(t)) return t;
+  if ((SECTION_IDS as readonly string[]).includes(t)) return t as SectionId;
   const m = /^(อา|จ|อ|พฤ|พ|ศ|ส)\.?\s*(เช้า|บ่าย)$/.exec(raw.trim());
   if (!m) return null;
   const day = { 'อา': 0, 'จ': 1, 'อ': 2, 'พ': 3, 'พฤ': 4, 'ศ': 5, 'ส': 6 }[m[1] as 'อา'];
   const part = m[2] === 'เช้า' ? 'am' : 'pm';
-  return ROOM_IDS.find((r) => ROOM_SCHEDULE[r].day === day && ROOM_SCHEDULE[r].part === part) ?? null;
+  return SECTION_IDS.find((x) => SECTIONS[x].day === day && SECTIONS[x].part === part) ?? null;
 }
 function guessColumns(rows: string[][]): [number, number, number] {
   const width = Math.max(...rows.map((r) => r.length));
   const cols = Array.from({ length: width }, (_, c) => c);
   const frac = (c: number, test: (v: string) => boolean) => rows.filter((r) => test((r[c] ?? '').trim())).length / rows.length;
   const idCol = cols.find((c) => frac(c, (v) => /^\d{5,}$/.test(v)) > 0.8);
-  const roomCol = cols.filter((c) => c !== idCol && frac(c, (v) => parseRoom(v) !== null) > 0.3).sort((a, b) => frac(b, (v) => parseRoom(v) !== null) - frac(a, (v) => parseRoom(v) !== null))[0];
+  const roomCol = cols.filter((c) => c !== idCol && frac(c, (v) => parseSection(v) !== null) > 0.3).sort((a, b) => frac(b, (v) => parseSection(v) !== null) - frac(a, (v) => parseSection(v) !== null))[0];
   if (idCol === undefined) return [0, 1, 2];
   return [idCol, cols.find((c) => c !== idCol && c !== roomCol) ?? 1, roomCol ?? -1];
 }
@@ -96,18 +107,18 @@ export function buildRoster(rows: string[][]): { students: Map<string, Student>;
     if (ci < 0) return { students, warnings: [`Header row must include "student_id" (found: ${rows[hIdx].join(', ')})`] };
   }
   const first = hasHeader ? hIdx + 1 : 0;
-  let noName = 0, noRoom = 0;
+  let noName = 0, noSection = 0;
   rows.slice(first).forEach((r, idx) => {
     const line = idx + first + 1;
-    const id = (r[ci] ?? '').trim(), name = cn >= 0 ? (r[cn] ?? '').trim() : '', room = parseRoom(cg >= 0 ? (r[cg] ?? '').trim() : '');
+    const id = (r[ci] ?? '').trim(), name = cn >= 0 ? (r[cn] ?? '').trim() : '', section = parseSection(cg >= 0 ? (r[cg] ?? '').trim() : '');
     if (!id || !/^[A-Za-z0-9_-]{3,20}$/.test(id)) return;
     const prev = students.get(id);
-    if (prev) { if (!prev.name && name) prev.name = name; if (!prev.room && room) prev.room = room; warnings.push(`Row ${line}: student ${id} is listed twice`); return; }
-    students.set(id, { id, name, room });
+    if (prev) { if (!prev.name && name) prev.name = name; if (!prev.section && section) prev.section = section; warnings.push(`Row ${line}: student ${id} is listed twice`); return; }
+    students.set(id, { id, name, section });
   });
-  for (const s of students.values()) { if (!s.name) noName++; if (!s.room) noRoom++; }
+  for (const s of students.values()) { if (!s.name) noName++; if (!s.section) noSection++; }
   if (noName) warnings.push(`${noName} student(s) have no name, so they can't be found by name.`);
-  if (noRoom) warnings.push(`${noRoom} student(s) have no valid group (${ROOM_IDS.join('/')}), so they can't join the queue yet.`);
+  if (noSection) warnings.push(`${noSection} student(s) have no valid group (${SECTION_IDS.join('/')}), so TAs can't see which section they belong to.`);
   return { students, warnings };
 }
 export function toCsvUrl(url: string): string {
@@ -230,14 +241,14 @@ const seatKey = (d: string, room: RoomId) => `wc:atts:${d}:${room}`;
 const DAYS = 'wc:attdays';
 const isDate = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
 const bkkMinutes = (ms: number) => { const p = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Bangkok', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(ms); const g = (t: string) => Number(p.find((x) => x.type === t)?.value ?? 0); return g('hour') * 60 + g('minute'); };
-/** LATE_AFTER = "13:30" (ทุกกลุ่ม) หรือ "A=13:30,B=13:30,C=09:30" -> นาทีของวัน หรือ null (ไม่นับสาย) */
+/** LATE_AFTER = "13:30" (ทุกห้อง) หรือ "308=13:30,203=09:30" -> นาทีของวัน หรือ null (ไม่นับสาย) */
 export function lateAfter(spec: string | undefined, room: RoomId): number | null {
   let general: number | null = null;
   for (const part of (spec ?? '').split(',').map((x) => x.trim()).filter(Boolean)) {
-    const m = /^(?:([A-Za-z])\s*=\s*)?(\d{1,2}):(\d{2})$/.exec(part);
+    const m = /^(?:([A-Za-z0-9]+)\s*=\s*)?(\d{1,2}):(\d{2})$/.exec(part);
     if (!m) continue;
     const min = Number(m[2]) * 60 + Number(m[3]);
-    if (!m[1]) general = min; else if (m[1].toUpperCase() === room) return min;
+    if (!m[1]) general = min; else if (m[1] === room) return min;
   }
   return general;
 }
@@ -299,7 +310,7 @@ export function createApp(deps: Deps) {
   async function dequeue(e: Entry) { await store.hdel(qKey(e.room), String(e.seat)); await store.hdel(WHO, e.studentId); }
 
   // ---------------- นักศึกษา ----------------
-  const roomInfo = (room: RoomId) => ({ room, name: ROOM_SCHEDULE[room].name, label: ROOM_SCHEDULE[room].label, day: ROOM_SCHEDULE[room].day, part: ROOM_SCHEDULE[room].part, layout: LAYOUTS[room] });
+  const roomInfo = (room: RoomId) => ({ room, name: ROOM_INFO[room].name, tag: ROOM_INFO[room].tag, sections: sectionsOf(room).map((x) => ({ id: x, name: SECTIONS[x].name, day: SECTIONS[x].day, part: SECTIONS[x].part, label: SECTIONS[x].label })), layout: LAYOUTS[room] });
   const parseRoomParam = (v: unknown): RoomId => { if (!isRoom(v)) throw bad(400, 'Choose a room'); return v; };
 
   async function state(room: RoomId): Promise<Res> {
@@ -315,20 +326,19 @@ export function createApp(deps: Deps) {
     };
   }
 
-  async function search(r: Req) {
+  /** นักศึกษาพิมพ์รหัสนักศึกษา -> ตรวจกับชีท -> ได้ชื่อไว้ยืนยัน (ไม่มีรายชื่อให้เปิดดู ต้องรู้รหัสเอง) ไม่จำกัดกลุ่ม เผื่อลา/ย้ายวัน */
+  async function lookup(r: Req) {
     needCode(r);
     const room = parseRoomParam(r.query.get('room'));
-    const q = (r.query.get('q') ?? '').trim().toLowerCase().replace(/\./g, '');
-    if (q.length < 2) return { status: 200, body: { results: [] } };
-    if (!allow(`search:${r.ip}`, 120, 60_000, now())) throw bad(429, 'Too many searches. Wait a moment.');
+    const id = (r.query.get('id') ?? '').trim();
+    if (!/^[A-Za-z0-9_-]{3,20}$/.test(id)) throw bad(400, 'Enter your student ID.');
+    if (!allow(`lookup:${r.ip}`, 150, 60_000, now())) throw bad(429, 'Too many tries. Wait a moment.');
     const { students } = await deps.roster();
-    const tokens = q.split(/\s+/);
-    // ไม่จำกัดกลุ่ม: นักศึกษาลา/ย้ายวันมาใช้คาบอื่นได้ แต่คนในกลุ่มของคาบนี้ขึ้นก่อน
-    const list = [...students.values()].filter((s) => s.name).filter((s) => { const n = s.name.toLowerCase().replace(/\./g, ''); return tokens.every((t) => n.includes(t)); });
-    list.sort((a, b) => Number(b.room === room) - Number(a.room === room) || Number(b.name.toLowerCase().startsWith(q)) - Number(a.name.toLowerCase().startsWith(q)) || a.name.localeCompare(b.name));
-    const dupes = new Map<string, number>();
-    for (const s of students.values()) dupes.set(s.name, (dupes.get(s.name) ?? 0) + 1);
-    return { status: 200, body: { results: list.slice(0, 8).map((s) => ({ ref: refOf(s.id), name: s.name, ...(s.room !== room && s.room ? { section: ROOM_SCHEDULE[s.room].name } : {}), ...(dupes.get(s.name)! > 1 ? { hint: `ID ends ${s.id.slice(-3)}` } : {}) })) } };
+    if (!students.size) throw bad(503, "The class list isn't available right now. Ask a TA.");
+    const s = students.get(id) ?? [...students.values()].find((x) => x.id.toLowerCase() === id.toLowerCase());
+    if (!s) { await new Promise((x) => setTimeout(x, 250)); throw bad(404, "That student ID isn't in the class list. Check the number, or ask a TA."); }
+    const rec = parseRec(await store.hget(recKey(dayKey(now()), room), s.id));
+    return { status: 200, body: { ref: refOf(s.id), name: s.name || s.id, home: !!s.section && SECTIONS[s.section].room === room, section: s.section && SECTIONS[s.section].room !== room ? SECTIONS[s.section].name : null, done: !!rec && rec.status !== 'Absent' } };
   }
 
   async function call(r: Req) {
@@ -371,8 +381,8 @@ export function createApp(deps: Deps) {
     const roster = await deps.roster();
     const hashes = await store.hgetallMany(ROOM_IDS.map(qKey));
     const today = dayKey(now());
-    const byRoom: Record<string, number> = { A: 0, B: 0, C: 0 };
-    for (const s of roster.students.values()) if (s.room) byRoom[s.room]++;
+    const bySection: Record<string, number> = { A: 0, B: 0, C: 0 };
+    for (const s of roster.students.values()) if (s.section) bySection[s.section]++;
     const all: unknown[] = [];
     const rooms = ROOM_IDS.map((room, i) => {
       const { entries, pos, stats } = parseRoomHash(hashes[i]);
@@ -380,11 +390,11 @@ export function createApp(deps: Deps) {
       const n = stats[`~n:${today}`] ?? 0, w = stats[`~w:${today}`] ?? 0;
       for (const e of entries) all.push({ id: e.id, room, seat: e.seat, zone: seatInfo(room, e.seat).zone, studentId: e.studentId, name: e.name, status: e.status, ta: e.ta ?? null, waitingSec: waitingSec(e.createdAt), position: pos.get(e.seat) ?? null });
       return {
-        room, layout: LAYOUTS[room], schedule: ROOM_SCHEDULE[room], stats: { servedToday: n, avgWaitSec: n ? Math.round(w / n) : null },
+        room, layout: LAYOUTS[room], info: roomInfo(room), stats: { servedToday: n, avgWaitSec: n ? Math.round(w / n) : null },
         seats: allSeats(room).map((s) => { const e = bySeat.get(s.seat); return { seat: s.seat, type: s.type, zone: s.zone, studentId: e?.studentId ?? '', name: e?.name ?? '', status: e?.status ?? 'free', position: pos.get(s.seat) ?? null }; }),
       };
     });
-    return { status: 200, body: { sheet: { source: roster.source, updatedAt: roster.updatedAt, error: roster.error, warnings: roster.warnings, students: roster.students.size, byRoom }, store: store.kind, rooms, entries: all } };
+    return { status: 200, body: { sheet: { source: roster.source, updatedAt: roster.updatedAt, error: roster.error, warnings: roster.warnings, students: roster.students.size, bySection }, store: store.kind, rooms, entries: all } };
   }
 
   async function taCall(r: Req) {
@@ -450,22 +460,9 @@ export function createApp(deps: Deps) {
     const d = dayKey(now());
     const [att, roster] = await Promise.all([readAtt(d, room), deps.roster()]);
     const seats = allSeats(room).map((s) => ({ seat: s.seat, type: s.type, status: seatStatus(att, s.seat) }));
-    const total = [...roster.students.values()].filter((x) => x.room === room).length;
+    const exp = expectedSections(room, d), total = [...roster.students.values()].filter((x) => x.section && exp.includes(x.section)).length;
     return { status: 200, headers: { 'cache-control': 'public, s-maxage=3, stale-while-revalidate=6' },
       body: { ...roomInfo(room), date: d, closed: att.closed, seats, checkedIn: seats.filter((x) => x.status !== 'free').length, total } };
-  }
-
-  /** รายชื่อทั้งหมดในชีท: คนในกลุ่มของคาบนี้มาก่อน (ตามลำดับในชีท) แล้วตามด้วยกลุ่มอื่น เพราะนักศึกษาลา/ย้ายวันมาเรียนคาบอื่นได้ (ไม่มีรหัสนักศึกษา) */
-  async function attendNames(r: Req) {
-    needCode(r);
-    const room = parseRoomParam(r.query.get('room'));
-    if (!allow(`names:${r.ip}`, 60, 60_000, now())) throw bad(429, 'Too many requests. Wait a moment.');
-    const [att, roster] = await Promise.all([readAtt(dayKey(now()), room), deps.roster()]);
-    const all = [...roster.students.values()].filter((s) => s.name);
-    const list = [...all.filter((s) => s.room === room), ...ROOM_IDS.filter((x) => x !== room).flatMap((x) => all.filter((s) => s.room === x)), ...all.filter((s) => !s.room)];
-    const dupes = new Map<string, number>();
-    for (const s of list) dupes.set(s.name, (dupes.get(s.name) ?? 0) + 1);
-    return { status: 200, body: { names: list.map((s) => { const rec = att.byId.get(s.id); return { ref: refOf(s.id), name: s.name, home: s.room === room, section: s.room ? ROOM_SCHEDULE[s.room].name : null, done: !!rec && rec.status !== 'Absent', ...(dupes.get(s.name)! > 1 ? { hint: `ID ends ${s.id.slice(-3)}` } : {}) }; }) } };
   }
 
   async function attend(r: Req) {
@@ -516,24 +513,25 @@ export function createApp(deps: Deps) {
     days.sort().reverse();
     const rooms = ROOM_IDS.map((room, i) => {
       const att = attParts(hashes[i * 2], hashes[i * 2 + 1]);
-      const row = (id: string, name: string, home: RoomId | null) => {
+      const exp = expectedSections(room, d);
+      const row = (id: string, name: string, section: SectionId | null) => {
         const rec = att.byId.get(id);
-        return { studentId: id, name, status: rec?.status ?? 'Not Checked', seat: rec?.seat ?? null, zone: rec?.seat ? seatInfo(room, rec.seat).zone : '', at: rec?.at ?? null, by: rec?.by ?? '', guestOf: home && home !== room ? ROOM_SCHEDULE[home].name : null };
+        return { studentId: id, name, section: section ? SECTIONS[section].name : '', status: rec?.status ?? 'Not Checked', seat: rec?.seat ?? null, zone: rec?.seat ? seatInfo(room, rec.seat).zone : '', at: rec?.at ?? null, by: rec?.by ?? '', guestOf: section && exp.includes(section) ? null : (section ? SECTIONS[section].name : 'No section') };
       };
       const homeIds = new Set<string>();
-      const students = [...roster.students.values()].filter((s) => s.room === room).map((s) => { homeIds.add(s.id); return row(s.id, s.name, s.room); });
-      const guests = [...att.byId.values()].filter((rec) => !homeIds.has(rec.studentId)).map((rec) => row(rec.studentId, roster.students.get(rec.studentId)?.name ?? rec.name, roster.students.get(rec.studentId)?.room ?? null));
+      const students = [...roster.students.values()].filter((s) => s.section && exp.includes(s.section)).map((s) => { homeIds.add(s.id); return row(s.id, s.name, s.section); });
+      const guests = [...att.byId.values()].filter((rec) => !homeIds.has(rec.studentId)).map((rec) => row(rec.studentId, roster.students.get(rec.studentId)?.name ?? rec.name, roster.students.get(rec.studentId)?.section ?? null));
       const everyone = [...students, ...guests];
       const count = (list: typeof students, st: string) => list.filter((x) => x.status === st).length;
       return {
-        room, layout: LAYOUTS[room], schedule: ROOM_SCHEDULE[room], closed: att.closed, lateAfter: hhmm(lateAfter(env.LATE_AFTER, room)),
+        room, layout: LAYOUTS[room], info: roomInfo(room), expected: exp.map((x) => SECTIONS[x].name), closed: att.closed, lateAfter: hhmm(lateAfter(env.LATE_AFTER, room)),
         counts: { present: count(everyone, 'Present'), late: count(everyone, 'Late'), absent: count(everyone, 'Absent'), notChecked: count(students, 'Not Checked'), total: students.length, guests: guests.filter((x) => x.status === 'Present' || x.status === 'Late').length, homeChecked: students.filter((x) => x.status === 'Present' || x.status === 'Late').length },
         seats: allSeats(room).map((s) => { const rec = att.byId.get(att.bySeat.get(s.seat) ?? ''); const on = rec && rec.seat === s.seat && rec.status !== 'Absent' ? rec : null; return { seat: s.seat, type: s.type, zone: s.zone, status: on ? (on.status === 'Late' ? 'late' : 'present') : 'free', studentId: on?.studentId ?? '', name: on?.name ?? '' }; }),
         students: everyone,
       };
     });
     return { status: 200, body: { date: d, today, days, sheet: { source: roster.source, updatedAt: roster.updatedAt, error: roster.error, warnings: roster.warnings, students: roster.students.size }, store: store.kind, rooms,
-      everyone: [...roster.students.values()].map((x) => ({ studentId: x.id, name: x.name, room: x.room })) } };
+      everyone: [...roster.students.values()].map((x) => ({ studentId: x.id, name: x.name, section: x.section ? SECTIONS[x.section].name : '' })) } };
   }
 
   async function taAttend(r: Req, ta: string) {
@@ -573,14 +571,15 @@ export function createApp(deps: Deps) {
       ROOM_IDS.forEach((room, i) => {
         const byId = new Map<string, AttRec>();
         for (const [id, v] of Object.entries(hashes[i] ?? {})) { const rec = parseRec(v); if (rec) byId.set(id, rec); }
-        const line = (id: string, name: string, home: RoomId | null) => {
+        const exp = expectedSections(room, d);
+        const line = (id: string, name: string, section: SectionId | null) => {
           const rec = byId.get(id);
-          rows.push({ date: d, section: ROOM_SCHEDULE[room].name, student_id: id, name, status: rec?.status ?? 'Not Checked', seat: rec?.seat ?? '', checked_by: rec ? (rec.by === 'self' ? 'self check-in' : rec.by) : '', checked_at: rec ? bkkStamp(rec.at) : '', home_section: home ? ROOM_SCHEDULE[home].name : '' });
+          rows.push({ date: d, room: ROOM_INFO[room].name, section: exp.map((x) => SECTIONS[x].name).join(' / '), student_id: id, name, status: rec?.status ?? 'Not Checked', seat: rec?.seat ?? '', checked_by: rec ? (rec.by === 'self' ? 'self check-in' : rec.by) : '', checked_at: rec ? bkkStamp(rec.at) : '', home_section: section ? SECTIONS[section].name : '' });
         };
-        const home = [...roster.students.values()].filter((s) => s.room === room);
-        for (const s of home) line(s.id, s.name, s.room);
-        const homeIds = new Set(home.map((s) => s.id));
-        for (const rec of byId.values()) if (!homeIds.has(rec.studentId)) { const st = roster.students.get(rec.studentId); line(rec.studentId, st?.name ?? rec.name, st?.room ?? null); } // มาเรียนคาบอื่น (ลา/ย้ายวัน)
+        const home = [...roster.students.values()].filter((st) => st.section && exp.includes(st.section));
+        for (const st of home) line(st.id, st.name, st.section);
+        const homeIds = new Set(home.map((st) => st.id));
+        for (const rec of byId.values()) if (!homeIds.has(rec.studentId)) { const st = roster.students.get(rec.studentId); line(rec.studentId, st?.name ?? rec.name, st?.section ?? null); } // มาเรียนคาบอื่น (ลา/ย้ายวัน)
       });
     }
     return { status: 200, body: { rows } };
@@ -593,11 +592,10 @@ export function createApp(deps: Deps) {
     if (is('GET', '/api/health')) return { status: 200, body: { ok: true, store: store.kind, classCode: !!classCode() } };
     if (is('GET', '/api/rooms')) return { status: 200, headers: { 'cache-control': 'public, s-maxage=60' }, body: { classCode: !!classCode(), rooms: ROOM_IDS.map(roomInfo) } };
     if (is('GET', '/api/state')) return state(parseRoomParam(r.query.get('room')));
-    if (is('GET', '/api/search')) return search(r);
+    if (is('GET', '/api/lookup')) return lookup(r);
     if (is('POST', '/api/call')) return call(r);
     if (is('POST', '/api/cancel')) return cancel(r);
     if (is('GET', '/api/attend-state')) return attendState(parseRoomParam(r.query.get('room')));
-    if (is('GET', '/api/attend-names')) return attendNames(r);
     if (is('POST', '/api/attend')) return attend(r);
     if (is('POST', '/api/attend-cancel')) return attendCancel(r);
     if (is('POST', '/api/ta-login')) return login(r);

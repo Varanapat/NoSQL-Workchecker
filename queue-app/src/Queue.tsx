@@ -1,6 +1,13 @@
 // ผังห้อง + คำอธิบายสีที่นั่ง (คัดลอกจาก front-end ของระบบหลัก เพื่อให้หน้าตาเหมือนกัน)
 export type SeatStatus = 'free' | 'waiting' | 'checking' | 'present' | 'late';
-export type RoomId = 'A' | 'B' | 'C';
+export type RoomId = '308' | '203';
+export interface SectionMeta { id: string; name: string; day: number; part: 'am' | 'pm'; label: string }
+export interface RoomInfo { room: RoomId; name: string; tag: string; sections: SectionMeta[] }
+export const roomTitle = (r: { name: string; tag: string }) => `${r.name} · ${r.tag}`;
+export const slotOf = (x: { day: number; part: 'am' | 'pm' }) => x.day * 2 + (x.part === 'pm' ? 1 : 0);
+export const nowSlot = () => { const n = new Date(); return n.getDay() * 2 + (n.getHours() >= 12 ? 1 : 0); };
+/** ห้องนี้มีกลุ่มไหนกำลังสอนอยู่ตอนนี้ไหม */
+export const isNow = (r: { sections: SectionMeta[] }) => r.sections.some(x => slotOf(x) === nowSlot());
 export interface Layout { room: RoomId; kind: 'blocks' | 'pairs'; groups: number; perGroup: number; rows: number; seatCount: number }
 export function Legend({ kind = 'queue' }: { kind?: 'queue' | 'attendance' }) {
   return kind === 'attendance'
