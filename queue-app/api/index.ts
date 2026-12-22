@@ -170,8 +170,15 @@ export class UpstashStore implements Store {
   async hincrby(k: string, f: string, n: number) { await this.exec([['HINCRBY', k, f, n]]); }
   async incr(k: string) { return Number((await this.exec([['INCR', k]]))[0]); }
 }
+/** ชื่อตัวแปรมาตรฐาน หรือมี prefix ที่ Vercel ตั้งให้ตอนเชื่อมฐานข้อมูล (เช่น DB_WORK_KV_REST_API_URL); ไม่ใช้ token แบบ READ_ONLY */
+function envBySuffix(env: NodeJS.ProcessEnv, suffix: string): string | undefined {
+  const exact = env[suffix];
+  if (exact) return exact;
+  const k = Object.keys(env).find((n) => n.endsWith(`_${suffix}`) && !n.includes('READ_ONLY') && env[n]);
+  return k ? env[k] : undefined;
+}
 export function storeFromEnv(env: NodeJS.ProcessEnv = process.env): Store {
-  const url = env.UPSTASH_REDIS_REST_URL || env.KV_REST_API_URL, token = env.UPSTASH_REDIS_REST_TOKEN || env.KV_REST_API_TOKEN;
+  const url = env.UPSTASH_REDIS_REST_URL || envBySuffix(env, 'KV_REST_API_URL'), token = env.UPSTASH_REDIS_REST_TOKEN || envBySuffix(env, 'KV_REST_API_TOKEN');
   return url && token ? new UpstashStore(url, token) : new MemoryStore();
 }
 

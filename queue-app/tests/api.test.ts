@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { MemoryStore, UpstashStore, buildRoster, createApp, parseCsv, type Req, type Roster, type Store } from '../api/index.ts';
+import { MemoryStore, UpstashStore, buildRoster, createApp, parseCsv, storeFromEnv, type Req, type Roster, type Store } from '../api/index.ts';
 import { DEMO_CSV } from '../dev/demo.ts';
 
 const { students, warnings } = buildRoster(parseCsv(DEMO_CSV));
@@ -219,4 +219,11 @@ test('late status follows LATE_AFTER (Bangkok time) and class code applies to na
   const b = (await call('GET', '/api/attend-names?room=B', {}, h)).body.names[0].ref;
   assert.equal((await call('POST', '/api/attend', { room: 'A', seat: 1, ref: a }, h)).body.status, 'Late', '15:00 is after 14:00');
   assert.equal((await call('POST', '/api/attend', { room: 'B', seat: 1, ref: b }, h)).body.status, 'Present', 'no rule for B');
+});
+
+test('storeFromEnv accepts the prefixed variables Vercel creates and ignores the read-only token', () => {
+  assert.equal(storeFromEnv({}).kind, 'memory');
+  assert.equal(storeFromEnv({ KV_REST_API_URL: 'https://x', KV_REST_API_TOKEN: 't' } as NodeJS.ProcessEnv).kind, 'upstash');
+  assert.equal(storeFromEnv({ DB_WORK_KV_REST_API_URL: 'https://x', DB_WORK_KV_REST_API_TOKEN: 't', DB_WORK_KV_REST_API_READ_ONLY_TOKEN: 'ro' } as NodeJS.ProcessEnv).kind, 'upstash');
+  assert.equal(storeFromEnv({ DB_WORK_KV_REST_API_URL: 'https://x', DB_WORK_KV_REST_API_READ_ONLY_TOKEN: 'ro' } as NodeJS.ProcessEnv).kind, 'memory', 'read-only token cannot write');
 });
