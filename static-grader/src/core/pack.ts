@@ -17,6 +17,7 @@ export interface PackQuestion {
   ignoreColumnNames: boolean; orderMatters: boolean; showExpected: boolean;
   orderKeys?: number[];      // (ถ้า orderMatters) ลำดับต้องถูกเฉพาะตามคอลัมน์เหล่านี้ (เลข 0 เริ่มที่คอลัมน์แรก) แถวที่ค่าเท่ากันสลับที่กันได้
   unorderedLists?: boolean;  // true = เทียบค่า list ในช่องโดยไม่สนลำดับสมาชิก (เช่น collect() ที่ลำดับขึ้นกับรูปแบบ pattern)
+  yearly?: { columns: number[]; builtYear: number }; // เฉลยขึ้นกับปีปัจจุบัน: คอลัมน์ (เริ่มที่ 0) ที่ต้องบวกจำนวนปีที่ผ่านไปตั้งแต่สร้างชุดโจทย์
   tests: PackTest[];       // [0] = test หลัก ตามด้วย test เพิ่มเติม
 }
 export interface PackDataset { id: string; name: string; description: string; graphType: string; setup: string }

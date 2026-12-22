@@ -35,13 +35,22 @@ async function runTest(q: PackQuestion, t: PackTest, setup: string, query: strin
   return { status: 'pass', feedback: 'Query executed successfully. Expected result matched.', message: '', actual };
 }
 
+// ข้อที่เฉลยขึ้นกับปีปัจจุบัน (เช่น date().year - m.released): เลื่อนตัวเลขในคอลัมน์เหล่านั้นตามปีที่ผ่านไปตั้งแต่สร้างชุดโจทย์
+// ถามปีจาก engine ตัวเดียวกับที่รันคำตอบ และเทียบกับตารางแถว (ข้อแบบนี้ต้องมี expect.rows)
+async function testsForThisYear(q: PackQuestion, run: RunFn): Promise<PackTest[]> {
+  if (!q.yearly) return q.tests;
+  const { columns, builtYear } = q.yearly;
+  const passedYears = Number((await run({ setup: '', query: 'RETURN date().year AS year', params: {} })).rows[0][0]) - builtYear;
+  return q.tests.map((t) => ({ ...t, expect: { ...t.expect, rows: t.expect.rows?.map((r) => r.map((v, i) => (columns.includes(i) ? Number(v) + passedYears : v))) } }));
+}
+
 /** ตรวจ 1 คำตอบ: รันทุก test ของข้อ (ไม่หยุดที่ test แรกที่ผิด) ผ่านครบจึงเป็น Correct */
 export async function gradeAnswer(q: PackQuestion, datasetSetup: string, query: string, run: RunFn): Promise<Outcome> {
   const banned = usedOperators(query, q.forbidden ?? '');
   if (banned.length) return { grade: 'Incorrect', score: 0, feedback: `This question does not allow: ${banned.join(', ')}. Rewrite the query without it.`, tests: [] };
 
   const runs: { t: PackTest; r: TestRun }[] = [];
-  for (const t of q.tests) runs.push({ t, r: await runTest(q, t, joinSetup(datasetSetup, t.setup), query, run) });
+  for (const t of await testsForThisYear(q, run)) runs.push({ t, r: await runTest(q, t, joinSetup(datasetSetup, t.setup), query, run) });
 
   const tests: TestResult[] = runs.map(({ t, r }, i) => {
     if (t.hidden) return { name: `Hidden test ${i}`, hidden: true, passed: r.status === 'pass', message: '' };

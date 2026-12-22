@@ -16,7 +16,7 @@ import { gradeAnswer } from '../src/core/grade';
 import { runJob, type DbCtor } from '../src/core/runner';
 import type { Pack, PackIndex, PackQuestion } from '../src/core/pack';
 
-interface LabQ { title: string; question: string; ref: string; rows?: number; cols?: boolean; keys?: number[]; ops?: string; alt?: string[]; wrong?: string[] }
+interface LabQ { title: string; question: string; ref: string; rows?: number; cols?: boolean; keys?: number[]; ops?: string; alt?: string[]; wrong?: string[]; yearCols?: number[] }
 interface LabEx { id: string; title: string; description: string; instructions: string; questions: LabQ[] }
 interface LabFile { dataset: string; skipped?: { exercise: string; question: number; why: string }[]; exercises: LabEx[] }
 
@@ -50,10 +50,13 @@ for (const ex of lab.exercises) {
     if (q.rows !== undefined && expected.rows.length !== q.rows) bad(`${label}: reference returns ${expected.rows.length} rows but the question says ${q.rows}`);
     const orderMatters = hasOrderBy(q.ref);
     const unorderedLists = /\bcollect\s*\(/i.test(q.ref);
+    const builtYear = q.yearCols ? Number((await run({ setup: '', query: 'RETURN date().year' })).rows[0][0]) : 0;
+    if (q.yearCols && expected.rows.length > MAX_SHOWN_ROWS) bad(`${label}: a year-dependent question needs at most ${MAX_SHOWN_ROWS} rows`);
     const pq: PackQuestion = {
       id, title: q.title, description: q.question, points: 0, datasetId: dataset.id, operators: q.ops ?? '', forbidden: '',
       ignoreColumnNames: !q.cols, orderMatters, showExpected: true,
       ...(q.keys?.length ? { orderKeys: q.keys } : {}), ...(unorderedLists ? { unorderedLists } : {}),
+      ...(q.yearCols ? { yearly: { columns: q.yearCols, builtYear } } : {}),
       tests: [{ name: 'Main test', hidden: false, setup: '', params: {}, expect: await makeExpect(expected, orderMatters, expected.rows.length <= MAX_SHOWN_ROWS, { orderKeys: q.keys, unorderedLists }) }],
     };
     const o = await gradeAnswer(pq, dataset.setup, q.ref, run);
