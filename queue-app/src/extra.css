@@ -4,8 +4,10 @@
 .who-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .who-row input,.who-row select{flex:1;min-width:180px;min-height:34px;border:1px solid #dfe3e8;border-radius:4px;padding:8px 9px;font-size:11px;background:#fff;color:inherit}
 .who-search input{width:100%;min-height:36px;border:1px solid #dfe3e8;border-radius:4px;padding:8px 10px;font-size:12px}
-.who .id-list{max-height:220px;overflow:auto}
-.who .id-list small{color:#8a929e}
+.who .id-list{max-height:180px;overflow:auto;display:flex;flex-direction:column;gap:6px;margin-top:8px}
+.who .id-list small{color:#8a929e;padding:2px 2px}
+.id-option{text-align:left;min-height:36px;border:1px solid #dfe3e8;border-radius:4px;background:#fff;padding:8px 10px;font-size:12px;font-weight:600;color:inherit;cursor:pointer}
+.id-option:hover,.id-option:focus-visible{background:#f1f4fb;border-color:#315fe8;outline:none}
 .side-note{font-size:9px;color:var(--muted);line-height:1.5;padding:2px 2px 10px}
 /* กล่องยืนยันลอยอยู่ล่างจอ: ผังห้องยาว นักศึกษาบนมือถือจะได้เห็นทันทีที่แตะที่นั่ง */
 .queue-confirm{position:sticky;bottom:12px;z-index:5;box-shadow:0 8px 30px #17223b26}

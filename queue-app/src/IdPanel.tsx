@@ -1,4 +1,5 @@
-// นักศึกษาเลือกรหัสนักศึกษาจาก dropdown (หรือกรอกเลขเองถ้ายังไม่อยู่ในรายการ) -> ยืนยันชื่อ -> เรียก TA
+// นักศึกษาพิมพ์รหัสนักศึกษา รายการด้านล่างกรองตามที่พิมพ์ (กดเลือกได้) -> ยืนยันชื่อ -> เรียก TA
+// รหัสที่ไม่มีในรายการ (นักศึกษาใหม่ที่ชีทยังไม่อัปเดต) พิมพ์แล้วกดต่อได้เลย
 import { useEffect, useState } from 'react';
 import { ApiError, api, errorMessage, getClassCode, setClassCode } from './api';
 import { Button } from './components';
@@ -8,7 +9,7 @@ import type { RoomId } from './Queue';
 export interface Person { name: string; ref?: string; id?: string; manual?: boolean }
 interface Option { ref: string; id: string }
 const ID_KEY = 'student-id';
-const OTHER = '__other__';
+const SHOW = 6;   // แสดงรายการที่ตรงสูงสุดกี่รายการ (พิมพ์เพิ่มเพื่อให้เหลือน้อยลง)
 export const whoBody = (p: Person) => (p.manual ? { id: p.id } : { ref: p.ref });   // ส่งให้เซิร์ฟเวอร์
 
 export function IdPanel({ seat, room, roomName, needsCode, action, busyLabel, onConfirm, onClose }: {
@@ -17,8 +18,8 @@ export function IdPanel({ seat, room, roomName, needsCode, action, busyLabel, on
   onConfirm: (p: Person) => Promise<void>; onClose: () => void;
 }) {
   const [options, setOptions] = useState<Option[] | null>(null);
-  const [sel, setSel] = useState(() => localStorage.getItem(ID_KEY) || '');
-  const [typed, setTyped] = useState('');
+  const [text, setText] = useState(() => localStorage.getItem(ID_KEY) || '');
+  const [used, setUsed] = useState('');
   const [person, setPerson] = useState<Person | null>(null);
   const [code, setCode] = useState(getClassCode());
   const [askCode, setAskCode] = useState(needsCode && !getClassCode());
@@ -28,24 +29,32 @@ export function IdPanel({ seat, room, roomName, needsCode, action, busyLabel, on
 
   const load = async () => {
     setErr('');
-    try { const r = await api.get<{ people: Option[] }>(`/roster?room=${room}`); setOptions(r.people); setSel(cur => (cur === OTHER || r.people.some(p => p.id === cur) ? cur : '')); }
+    try { setOptions((await api.get<{ people: Option[] }>(`/roster?room=${room}`)).people); }
     catch (e) { if (!needCodeAgain(e)) setErr(errorMessage(e)); }
   };
   useEffect(() => { if (!askCode) void load(); }, [askCode, room]);   // eslint-disable-line react-hooks/exhaustive-deps
 
-  const id = (sel === OTHER ? typed : sel).trim();
-  const find = async () => {
-    setBusy(true); setErr('');
+  const q = text.trim().toLowerCase();
+  const matches = options && q ? options.filter(o => o.id.toLowerCase().includes(q)) : [];
+  const exact = options?.find(o => o.id.toLowerCase() === q);
+  const numeric = !!options && options.every(o => /^\d+$/.test(o.id));
+
+  const find = async (id: string) => {
+    setBusy(true); setErr(''); setUsed(id);
     try { setPerson(await api.get<Person>(`/lookup?room=${room}&id=${encodeURIComponent(id)}`)); }
     catch (e) {
       if (e instanceof ApiError && e.status === 404) setPerson({ name: '', id, manual: true });   // ไม่อยู่ในชีท: ให้ยืนยันว่าจะใช้รหัสนี้เอง
       else if (!needCodeAgain(e)) setErr(errorMessage(e));
     } finally { setBusy(false); }
   };
+  const submit = () => {
+    const id = (exact ?? (matches.length === 1 ? matches[0] : null))?.id ?? text.trim();   // เหลือรายการเดียวแล้วกด Enter = เลือกอันนั้น
+    if (id.length >= 3) void find(id);
+  };
   const confirm = async () => {
     if (!person) return;
     setBusy(true); setErr('');
-    try { localStorage.setItem(ID_KEY, sel === OTHER ? id : sel); await onConfirm(person); }
+    try { localStorage.setItem(ID_KEY, used); await onConfirm(person); }
     catch (e) { if (!needCodeAgain(e)) { setErr(errorMessage(e)); if (e instanceof ApiError && (e.status === 409 || e.status === 403)) setPerson(null); } } finally { setBusy(false); }
   };
 
@@ -60,19 +69,18 @@ export function IdPanel({ seat, room, roomName, needsCode, action, busyLabel, on
           : <span>{action} as <strong>{person.name}</strong> at seat {seat}?</span>}
         <Button variant="primary" disabled={busy} onClick={() => void confirm()}>{busy ? busyLabel : action}</Button>
         <button className="text-button" onClick={() => setPerson(null)}>{person.manual ? 'Back' : 'Not me'}</button></div>
-    : <form onSubmit={e => { e.preventDefault(); if (id.length >= 3) void find(); }}>
+    : <form onSubmit={e => { e.preventDefault(); submit(); }}>
       <label className="form-field who-search"><span>Your student ID</span>
         <div className="who-row">
-          <select autoFocus value={sel} disabled={!options} onChange={e => setSel(e.target.value)} aria-label="Your student ID">
-            <option value="">{options ? 'Choose your student ID…' : err ? 'Could not load the list' : 'Loading…'}</option>
-            {options && <>
-              {options.map(p => <option key={p.ref} value={p.id}>{p.id}</option>)}
-              <option value={OTHER}>My ID isn’t listed — type it</option></>}
-          </select>
-          {sel === OTHER && <input autoFocus autoComplete="off" autoCapitalize="off" spellCheck={false} value={typed} onChange={e => setTyped(e.target.value)} placeholder="Type your student ID" aria-label="Type your student ID"/>}
-          <Button variant="primary" type="submit" disabled={busy || id.length < 3}>{busy ? 'Checking…' : 'Continue'}</Button></div></label>
-      {err && !options && <button type="button" className="text-button" onClick={() => void load()}>Try again</button>}
-      <p className="inline-note">New to the class and not in the list yet? Choose “My ID isn’t listed” and type your ID — a TA will see it as not in the sheet.</p></form>}
+          <input autoFocus autoComplete="off" autoCapitalize="off" spellCheck={false} inputMode={numeric ? 'numeric' : 'text'} role="combobox" aria-expanded={matches.length > 0} aria-controls="id-matches"
+            value={text} onChange={e => setText(e.target.value)} placeholder="Type your student ID (any part of it)"/>
+          <Button variant="primary" type="submit" disabled={busy || text.trim().length < 3}>{busy ? 'Checking…' : 'Continue'}</Button></div></label>
+      {options && q && !exact && matches.length > 0 && <div className="id-list" id="id-matches" role="listbox" aria-label="Matching student IDs">
+        {matches.slice(0, SHOW).map(o => <button type="button" role="option" aria-selected={false} key={o.ref} className="id-option" onClick={() => void find(o.id)}>{o.id}</button>)}
+        {matches.length > SHOW && <small>{matches.length - SHOW} more — keep typing to narrow it down</small>}</div>}
+      {options && q.length >= 3 && matches.length === 0 && <p className="inline-note">No ID in the list matches “{text.trim()}”. New to the class? Press Continue to use this ID anyway.</p>}
+      {!q && <p className="inline-note">Type a few digits of your ID and tap it in the list. New to the class and not in the list yet? Just type your whole ID.</p>}
+      {err && !options && <button type="button" className="text-button" onClick={() => void load()}>Try again</button>}</form>}
     {err && <div className="form-hint api-error-text">{err}</div>}
   </div>;
 }
